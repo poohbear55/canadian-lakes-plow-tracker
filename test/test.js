@@ -29,17 +29,17 @@ async function main() {
   };
   const post = (url, obj) => j(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) });
 
-  // 1. Routes load: 165 roads, 73/56/36, miles match v11.
+  // 1. Routes load: 163 roads, 73/54/36, miles match v11 (Washington Ave + Spruce St removed 2026-12-13).
   let r = await j('/api/routes');
   assert.equal(r.status, 200);
-  assert.equal(r.json.routes.length, 165, '165 roads');
-  for (const [t, n, miles] of [[1, 73, 22.51], [2, 56, 19.11], [3, 36, 5.75]]) {
+  assert.equal(r.json.routes.length, 163, '163 roads');
+  for (const [t, n, miles] of [[1, 73, 22.51], [2, 54, 18.88], [3, 36, 5.75]]) {
     const tr = r.json.trucks.find((x) => x.truck === t);
     assert.equal(tr.roads, n, `truck ${t} roads`);
     assert.equal(tr.miles, miles, `truck ${t} miles`);
   }
   assert.equal(r.json.landmarks.length, 2, 'sand pile + HOME markers');
-  console.log('ok: routes 165 (73/56/36), miles 22.51/19.11/5.75, 2 landmarks');
+  console.log('ok: routes 163 (73/54/36), miles 22.51/18.88/5.75, 2 landmarks');
 
   // 2. Frontend serves and contains the driver-lock logic.
   r = await j('/');
@@ -225,10 +225,10 @@ async function main() {
 
   // 6. Truck PIN sees only its own truck; admin sees all.
   st = await j('/api/state?pin=2202');
-  assert.equal(st.json.totalRoads, 56, 'Orange PIN sees 56 roads');
+  assert.equal(st.json.totalRoads, 54, 'Orange PIN sees 54 roads');
   assert.ok(st.json.positions.every((p) => p.truck === 2), 'Orange PIN sees only Orange positions');
   st = await j('/api/state?pin=9999');
-  assert.equal(st.json.totalRoads, 165, 'admin sees 165 roads');
+  assert.equal(st.json.totalRoads, 163, 'admin sees 163 roads');
   console.log('ok: scoped state — truck PIN sees own truck only, admin sees all');
 
   // 7. SSE live stream: a position posted after connecting arrives without reload.

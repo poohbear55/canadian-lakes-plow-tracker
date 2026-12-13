@@ -145,7 +145,7 @@ function roadEnds(road) {
 // Segments are sampled points along each polyline line, so a segment index
 // always maps to the same piece of road on server and frontend (the
 // frontend gets the segment geometry from /api/routes). Total across all
-// 165 roads is a few thousand segments — cheap to check per GPS fix.
+// 163 roads is a few thousand segments — cheap to check per GPS fix.
 const segmentsCache = new Map();
 function roadSegments(road) {
   if (segmentsCache.has(road.id)) return segmentsCache.get(road.id);
@@ -264,7 +264,7 @@ function publicState() {
 // filtered: a road another truck helped finish still shows green on
 // every map (admin, the road's own truck, and the helper's phone).
 // doneCount stays scoped to the viewer's own truck, so e.g. Orange
-// still reads x/56 even if it helped finish a Red road.
+// still reads x/54 even if it helped finish a Red road.
 function filterState(s, scope) {
   if (scope === 'admin') return s;
   const myRoads = new Set(ROUTES.filter((r) => r.truck === scope).map((r) => r.id));

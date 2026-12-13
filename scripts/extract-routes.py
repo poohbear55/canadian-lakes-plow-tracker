@@ -25,8 +25,15 @@ m = re.search(r"export const ROUTES[^=]*=\s*(\[.*\]);?\s*$", s, re.S)
 if not m:
     sys.exit("could not find ROUTES array in routes-data.ts")
 data = json.loads(m.group(1))
+# Washington Avenue + Spruce Street removed from Orange 2026-12-13 per Grayson.
+data = [d for d in data if d["name"] not in ("Washington Avenue", "Spruce Street")]
+for d in data:
+    d["_id"] = d["truck"] * 1000 + d["order"]  # keep ids stable across renumbering
+for i, d in enumerate(sorted((d for d in data if d["truck"] == 2),
+                             key=lambda d: d["order"]), 1):
+    d["order"] = i
 out = [{
-    "id": d["truck"] * 1000 + d["order"],
+    "id": d["_id"],
     "truck": d["truck"], "order": d["order"], "name": d["name"],
     "miles": d["miles"], "estMin": d["estMin"], "area": d["area"],
     "center": d["center"], "lines": d["lines"],
@@ -36,7 +43,7 @@ rows = list(csv.DictReader(CSV.open()))
 csvset = {(int(r["truck"]), int(r["order"]), r["road"]) for r in rows}
 jset = {(d["truck"], d["order"], d["name"]) for d in out}
 assert csvset == jset, f"CSV/JSON mismatch: {sorted(csvset ^ jset)}"
-assert len(out) == 165, len(out)
+assert len(out) == 163, len(out)
 OUT.write_text(json.dumps(out))
 print(f"{len(out)} roads written to {OUT} — matches v11 CSV exactly, "
       f"{round(sum(d['miles'] for d in out), 2)} mi total")
