@@ -463,6 +463,33 @@ assert.ok(r.body.includes('driver') && r.body.includes('app.js'), 'index serves 
   console.log('ok: salt/plow reset isolation');
 
 
+  // 12. Plow | Salt tabs (2026-12-13): tab bar on both tracker pages,
+  //     visible to admin and every driver; other-tab link preserves
+  //     driver identity where it exists (trucks 1-3), plow trucks 4-5
+  //     land on the plain salt login page (no wrong-truck link, no
+  //     admin), admin goes admin-to-admin.
+  r = await j('/');
+  assert.ok(r.body.includes('id="trackerTabs"') && r.body.includes('id="tabPlow"') && r.body.includes('id="tabSalt"'), 'plow page has Plow|Salt tabs');
+  assert.ok(r.body.includes('class="trackerTab active" href="/"'), 'Plow tab active on plow page');
+  r = await j('/salt.html');
+  assert.ok(r.body.includes('id="trackerTabs"') && r.body.includes('id="tabPlow"') && r.body.includes('id="tabSalt"'), 'salt page has Plow|Salt tabs');
+  assert.ok(r.body.includes('class="trackerTab active" href="/salt.html"'), 'Salt tab active on salt page');
+  r = await j('/style.css');
+  assert.ok(r.body.includes('#trackerTabs') && r.body.includes('.trackerTab.active'), 'tab styles served');
+  r = await j('/app.js');
+  const fnMatch = r.body.match(/function otherTabHref\([\s\S]*?\n  \}/);
+  assert.ok(fnMatch, 'otherTabHref mapping function present');
+  const otherTabHref = eval('(' + fnMatch[0] + ')');
+  assert.equal(otherTabHref('plow', false, null), '/salt.html', 'plow admin -> salt admin');
+  for (const t of [1, 2, 3])
+    assert.equal(otherTabHref('plow', true, t), '/salt.html?driver=1&truck=' + t, 'plow driver ' + t + ' -> salt driver ' + t);
+  for (const t of [4, 5])
+    assert.equal(otherTabHref('plow', true, t), '/salt.html', 'plow driver ' + t + ' -> plain salt login (no salt equivalent)');
+  assert.equal(otherTabHref('salt', false, null), '/', 'salt admin -> plow admin');
+  for (const t of [1, 2, 3])
+    assert.equal(otherTabHref('salt', true, t), '/?driver=1&truck=' + t, 'salt driver ' + t + ' -> plow driver ' + t);
+  console.log('ok: Plow|Salt tabs — both pages, active state, driver/admin link mapping');
+
   server.close();
   console.log('\nALL TESTS PASSED');
 }

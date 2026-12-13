@@ -63,6 +63,43 @@
   let testIndex = null; // truck -> next waypoint index to post
 
   const $ = (id) => document.getElementById(id);
+
+  // ---------- Plow | Salt tabs (2026-12-13) ----------
+  // Every truck driver (and admin) can switch between the plow tracker
+  // and the separate salt tracker from the tab bar at the top. Driver
+  // identity carries across where it exists: plow trucks 1-3 open the
+  // same-numbered salt driver link, salt trucks 1-3 open the
+  // same-numbered plow driver link, admin opens admin. Plow trucks
+  // 4-5 (Road Grader / North Truck) have no salt equivalent, so their
+  // Salt tab opens the plain salt page, where they can log in with a
+  // salt PIN if they also run salt — never a wrong-truck driver link
+  // and never the admin view. PIN storage stays separate per system
+  // (STORE prefix), so switching tabs asks for that system's PIN.
+  const SYSTEM = STORE === 'salt' ? 'salt' : 'plow';
+  function otherTabHref(system, isDriver, truck) {
+    if (system === 'plow') {
+      return isDriver && truck >= 1 && truck <= 3
+        ? '/salt.html?driver=1&truck=' + truck
+        : '/salt.html';
+    }
+    return isDriver && truck >= 1 && truck <= 3
+      ? '/?driver=1&truck=' + truck
+      : '/';
+  }
+  window.__trackerTabHref = otherTabHref; // exposed for tests
+  (function setupTabs() {
+    const plowTab = $('tabPlow');
+    const saltTab = $('tabSalt');
+    if (!plowTab || !saltTab) return;
+    const other = otherTabHref(SYSTEM, driverOnly, linkTruck);
+    if (SYSTEM === 'plow') {
+      saltTab.href = other;
+      plowTab.href = location.pathname + location.search; // stay put
+    } else {
+      plowTab.href = other;
+      saltTab.href = location.pathname + location.search;
+    }
+  })();
   const fmtAgo = (iso) => {
     if (!iso) return 'never';
     const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));

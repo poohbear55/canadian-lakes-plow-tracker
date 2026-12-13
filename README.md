@@ -217,6 +217,14 @@ never touch plow progress and vice versa.
   <marks.txt>`). The editable salt map shows the loaded roads teal
   over the grey reference roads; trace more roads there, Copy my
   marks, and paste to Muse to add them.
+- **Plow | Salt tabs (2026-12-13):** both tracker pages have a tab
+  bar at the top so every truck driver (and admin) can switch between
+  the plow tracker and the salt tracker. Driver identity carries
+  across where it exists: plow trucks 1-3 open the same-numbered salt
+  driver link and salt trucks 1-3 open the same-numbered plow driver
+  link; admin opens admin. Plow trucks 4-5 (Road Grader / North
+  Truck) have no salt equivalent, so their Salt tab opens the plain
+  salt page to log in with a salt PIN — never a wrong-truck link.
 - **Salt PINs:** set `SALT1_PIN`, `SALT2_PIN`, `SALT3_PIN` in Railway
   Variables to codes Grayson picks before sharing the salt driver
   links. The admin PIN (`ADMIN_PIN`) is shared with the plow admin.
