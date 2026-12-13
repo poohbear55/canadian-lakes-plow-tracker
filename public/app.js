@@ -10,26 +10,38 @@
 // road that isn't on the map still shows where the truck actually went.
 // (Black, not the truck colour, so it stands out against the red/orange/
 // purple roads and the green covered sections.)
-// Driver links (?driver=1&truck=N) lock the phone to that truck only: no
-// admin view, no truck switcher, ever.
+// Driver links (?driver=1&truck=N) lock the phone to that truck for
+// tracking/marking and its own road list: no admin view, no truck
+// switcher, ever. But everyone sees everyone (2026-12-13): every PIN
+// sees all five vehicles' pins, dotted trails and green progress on
+// one big north+south map. Trucks: 1 Red, 2 Orange, 3 Backhoe,
+// 4 Road Grader (dark green), 5 North Truck (blue); the 5 shared
+// north roads (trucks:[4,5]) draw pink/magenta until done.
 (function () {
   'use strict';
   const params = new URLSearchParams(location.search);
   const isDriverLink = params.get('driver') === '1' || location.hash.indexOf('driver') >= 0;
-  const linkTruck = [1, 2, 3].includes(Number(params.get('truck'))) ? Number(params.get('truck')) : null;
+  const ALL_TRUCKS = [1, 2, 3, 4, 5];
+  const linkTruck = ALL_TRUCKS.includes(Number(params.get('truck'))) ? Number(params.get('truck')) : null;
   const driverOnly = isDriverLink || !!linkTruck;
 
   const TRUCKS = {
     1: { name: 'Red Single Axle', color: '#d62728' },
     2: { name: 'Orange Single Axle', color: '#e67e22' },
     3: { name: 'Backhoe', color: '#7d3c98' },
+    4: { name: 'Road Grader', color: '#145a32' },
+    5: { name: 'North Truck', color: '#2471a3' },
   };
+  const SHARED_COLOR = '#c2185b'; // grader + north truck shared roads
+  const roadTrucks = (road) => (road.trucks && road.trucks.length ? road.trucks : [road.truck]);
+  const roadsForTruck = (t) => ROUTES.filter((r) => roadTrucks(r).includes(t));
+  const orderFor = (road, t) => (road.orders && road.orders[t] != null ? road.orders[t] : road.order);
   const STARTS = {};
   let ROUTES = [];
   let LANDMARKS = [];
   let state = null; // last /api/state or SSE payload
   let pin = sessionStorage.getItem('plow.pin') || '';
-  let pinScope = null; // 'admin' or 1/2/3
+  let pinScope = null; // 'admin' or 1..5
   let myTruck = driverOnly ? linkTruck : null; // driver: fixed; admin: null (all)
   let tracking = false;
   let watchId = null;
@@ -47,7 +59,11 @@
   };
 
   // ---------- map ----------
-  const map = L.map('map').setView([43.575, -85.305], 13);
+  // One big map, whole site: admin/default framing covers south routes,
+// Buchanan Rd split, and north routes up toward Hayes Rd. Driver links
+  // re-focus on their own truck after unlock; they can zoom/pan out.
+  const WHOLE_SITE_BOUNDS = [[43.548, -85.345], [43.632, -85.245]];
+  const map = L.map('map').fitBounds(WHOLE_SITE_BOUNDS);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19, attribution: '&copy; OpenStreetMap contributors',
   }).addTo(map);
@@ -61,6 +77,7 @@
   // (refreshCoverage), never by recolouring the whole road amber.
   function roadColor(road) {
     if (state && state.doneRoadIds && state.doneRoadIds.includes(road.id)) return '#2ca02c';
+    if (roadTrucks(road).length > 1) return SHARED_COLOR;
     return TRUCKS[road.truck].color;
   }
   function progressFor(road) {
@@ -119,16 +136,14 @@
   // grown live from state.trails on every SSE push.
   // Dotted + thinner than the solid road lines, so it reads as "where
   // the truck actually drove" even where it overlaps a road — and it
-  // keeps drawing where there is no road at all. A driver sees only
-  // their own truck's trail (the server scopes state.trails by PIN);
-  // admin sees all three. An empty trail (new run / reset) removes
-  // the line.
+  // keeps drawing where there is no road at all. Everyone sees everyone's trail — all five vehicles,
+  // whatever PIN unlocked the page. An empty trail (new run / reset)
+  // removes the line.
   function refreshTrails() {
-    const visible = pinScope === 'admin' ? [1, 2, 3] : [myTruck || pinScope];
-    for (const t of [1, 2, 3]) {
+    for (const t of ALL_TRUCKS) {
       const entry = (state.trails || []).find((x) => x.truck === t);
       const pts = entry ? entry.points || [] : [];
-      const show = visible.includes(t) && pts.length >= 2;
+      const show = pts.length >= 2;
       if (!show) {
         if (trailLayers[t]) { map.removeLayer(trailLayers[t]); delete trailLayers[t]; }
         continue;
@@ -148,11 +163,11 @@
     const status = done ? 'DONE ✓' : prog.covered.length > 0
       ? 'STARTED — ~' + prog.pct + '% covered (' + prog.covered.length + '/' + prog.total + ' sections plowed)'
       : 'Not started';
-    const canMark = pinScope === 'admin' || pinScope === road.truck;
+    const canMark = pinScope === 'admin' || roadTrucks(road).includes(pinScope);
     const btn = canMark
       ? '<br><button data-road="' + road.id + '" data-done="' + (done ? '0' : '1') + '" class="markBtn">' + (done ? 'Mark NOT done' : 'Mark done') + '</button>'
       : '';
-    return '<b>' + road.name + '</b><br>' + TRUCKS[road.truck].name + ' · order ' + road.order +
+    return '<b>' + road.name + '</b><br>' + roadTrucks(road).map((t) => TRUCKS[t].name).join(' + ') + ' · order ' + orderFor(road, myTruck || road.truck) +
       '<br>' + road.miles + ' mi · ~' + road.estMin + ' min<br>Status: <b>' + status + '</b>' + btn;
   }
   document.addEventListener('click', async (e) => {
@@ -175,7 +190,6 @@
     for (const road of ROUTES) {
       if (n > 60) break;
       if (!b.contains([road.center[0], road.center[1]])) continue;
-      if (myTruck && road.truck !== myTruck) continue;
       labelLayer.addLayer(L.tooltip({ permanent: true, direction: 'top', className: 'roadLabel', offset: [0, -4] })
         .setLatLng([road.center[0], road.center[1]]).setContent(road.name));
       n++;
@@ -211,7 +225,7 @@
   requestAnimationFrame(animatePins);
 
   function addMarkers() {
-    for (const t of [1, 2, 3]) {
+    for (const t of ALL_TRUCKS) {
       const s = STARTS[t];
       if (s) L.marker([s.lat, s.lon], { icon: L.divIcon({ className: 'startPin', html: '★', iconSize: [20, 20], iconAnchor: [10, 10] }) })
         .addTo(map).bindTooltip(s.label);
@@ -236,10 +250,9 @@
     // truck cards
     const cards = $('truckCards');
     cards.innerHTML = '';
-    const trucks = pinScope === 'admin' ? [1, 2, 3] : [myTruck || pinScope];
-    for (const t of trucks) {
-      if (!t) continue;
-      const roads = ROUTES.filter((r) => r.truck === t);
+    // Truck cards: everyone sees all five vehicles live.
+    for (const t of ALL_TRUCKS) {
+      const roads = roadsForTruck(t);
       const done = roads.filter((r) => state.doneRoadIds.includes(r.id)).length;
       const pos = (state.positions || []).find((p) => p.truck === t);
       const div = document.createElement('div');
@@ -251,11 +264,15 @@
     // road list (own truck for drivers, all for admin — admin list shows each truck in turn)
     const list = $('roadList');
     list.innerHTML = '';
-    const listTrucks = pinScope === 'admin' ? [1, 2, 3] : [myTruck || pinScope];
+    const listTrucks = pinScope === 'admin' ? ALL_TRUCKS : [myTruck || pinScope];
     let suggested = null;
     for (const t of listTrucks) {
       if (!t) continue;
-      const roads = ROUTES.filter((r) => r.truck === t).sort((a, b) => a.order - b.order);
+      // Admin list: shared roads appear once (under the grader); a
+      // driver's own list includes its shared roads.
+      const roads = roadsForTruck(t)
+        .filter((r) => pinScope !== 'admin' || r.truck === t)
+        .sort((a, b) => orderFor(a, t) - orderFor(b, t));
       for (const road of roads) {
         const done = state.doneRoadIds.includes(road.id);
         if (!done && !suggested) suggested = road;
@@ -263,7 +280,7 @@
         const li = document.createElement('li');
         li.className = done ? 'done' : (prog.covered.length > 0 ? 'started' : '');
         li.innerHTML = '<label><input type="checkbox" data-road="' + road.id + '"' + (done ? ' checked' : '') + '> ' +
-          road.order + '. ' + road.name + ' — ' + road.miles + ' mi' + (prog.covered.length > 0 && !done ? ' · ~' + prog.pct + '% plowed' : '') + '</label>';
+          orderFor(road, t) + '. ' + road.name + ' — ' + road.miles + ' mi' + (prog.covered.length > 0 && !done ? ' · ~' + prog.pct + '% plowed' : '') + '</label>';
         list.appendChild(li);
       }
     }
@@ -298,7 +315,7 @@
     $('pinTitle').textContent = driverOnly ? 'Enter your ' + truckName + ' PIN' : 'Enter PIN';
     $('pinText').textContent = driverOnly
       ? 'This link is locked to ' + truckName + '. Enter that truck’s PIN to start tracking. No admin view on a driver link.'
-      : 'Enter a truck PIN to see that truck, or the admin PIN to see all three trucks live.';
+      : 'Enter a truck PIN to track that truck, or the admin PIN for the admin view. Either way you see all five vehicles live on the one big map.';
     $('pinInput').focus();
   }
   async function unlock() {
@@ -309,11 +326,12 @@
     pin = value;
     sessionStorage.setItem('plow.pin', pin);
     const data = await r.json();
-    // Scope: admin PIN sees all 163 roads; a truck PIN sees only its own truck's count.
-    pinScope = data.totalRoads === ROUTES.length ? 'admin' : (myTruck || [1, 2, 3].find((t) => ROUTES.filter((x) => x.truck === t).length === data.totalRoads));
+    // Scope: admin PIN counts all 252 unique roads; a truck PIN counts
+    // only its own truck's roads (positions/trails are everyone's).
+    pinScope = data.totalRoads === ROUTES.length ? 'admin' : (myTruck || ALL_TRUCKS.find((t) => roadsForTruck(t).length === data.totalRoads));
     if (driverOnly) pinScope = linkTruck; // driver link is always that truck
     if (driverOnly && !linkTruck) {
-      $('pinError').textContent = 'This driver link needs &truck=1 (Red), &truck=2 (Orange) or &truck=3 (Backhoe).';
+      $('pinError').textContent = 'This driver link needs &truck=1 (Red), &truck=2 (Orange), &truck=3 (Backhoe), &truck=4 (Road Grader) or &truck=5 (North Truck).';
       return;
     }
     if (pinScope === 'admin') myTruck = null;
@@ -332,6 +350,7 @@
       $('adminNote').classList.remove('hidden');
       $('resetBtn').classList.remove('hidden');
       $('listTitle').textContent = 'All roads';
+      map.fitBounds(WHOLE_SITE_BOUNDS); // admin: one big whole-site map
     } else {
       $('driverNote').classList.remove('hidden');
       $('trackBtn').classList.remove('hidden');
@@ -416,7 +435,7 @@
     refreshLabels();
     $('totalCount').textContent = ROUTES.length;
     if (driverOnly && !linkTruck) {
-      $('pinText').textContent = 'Pick your truck first — this link needs &truck=1 (Red), &truck=2 (Orange) or &truck=3 (Backhoe).';
+      $('pinText').textContent = 'Pick your truck first — this link needs &truck=1 (Red), &truck=2 (Orange), &truck=3 (Backhoe), &truck=4 (Road Grader) or &truck=5 (North Truck).';
     }
     // If we already have a PIN this session, try it silently.
     if (pin) {

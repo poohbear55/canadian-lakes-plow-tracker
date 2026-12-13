@@ -33,21 +33,29 @@
 //     points). The trail is drawn on the map as a black dotted line,
 //     whether or not the truck is on a route road — so
 //     an extra road that isn't on the map still shows exactly where the
-//     truck went. Trails follow the same PIN scoping as positions.
+//     truck went. Trails are visible to every PIN (everyone sees everyone).
 //   * Loop roads (ends meet) need the start point plus the far side of the
 //     loop — the second "end" is the point farthest from the first.
 //   * Drivers may tap a road to mark it done by hand (manual override).
 //   * Drivers can plow in any order ("Drive it your way").
 //   * Truck 1 = Red Single Axle, Truck 2 = Orange Single Axle,
-//     Truck 3 = Backhoe (purple).
+//     Truck 3 = Backhoe (purple), Truck 4 = Road Grader (dark green,
+//     north), Truck 5 = North Truck (blue). Five shared north roads
+//     carry trucks:[4,5] — one road entry counted once in site totals,
+//     on both vehicles' lists, completable by either (or anyone, per
+//     cross-vehicle help). One big map: north + south together.
 //
 // Access: every truck has a PIN, and the admin has a PIN. Positions and
-// completions are only accepted with the PIN for that truck; the live
-// state (positions of all trucks) is only served to the admin PIN. A truck
-// PIN sees only its own truck. No PIN = routes/map only, no live data.
+// completions are only accepted with the PIN for that truck. EVERYONE
+// SEES EVERYONE (2026-12-13, per Grayson): any valid PIN — driver or
+// admin — sees all five vehicles' live pins, dotted trails, progress
+// and feed. What stays scoped is the driver's own road list/count and
+// tracking/marking lock: a driver link tracks/marks only its own truck
+// and its done count counts only its own roads. No PIN = routes/map
+// only, no live data.
 // Defaults are in .env.example — CHANGE THEM before sharing the links
-// publicly. Set via environment: TRUCK1_PIN, TRUCK2_PIN, TRUCK3_PIN,
-// ADMIN_PIN. PORT defaults to 3000. DATA_DIR defaults to ./data
+// publicly. Set via environment: TRUCK1_PIN..TRUCK5_PIN, ADMIN_PIN.
+// PORT defaults to 3000. DATA_DIR defaults to ./data
 // (state.json there; on hosts with ephemeral disks a restart/redeploy
 // starts a fresh run — see README).
 
@@ -71,18 +79,29 @@ const PINS = {
   1: process.env.TRUCK1_PIN || '1101',
   2: process.env.TRUCK2_PIN || '2202',
   3: process.env.TRUCK3_PIN || '3303',
+  4: process.env.TRUCK4_PIN || '4404',
+  5: process.env.TRUCK5_PIN || '5505',
 };
+const ALL_TRUCKS = [1, 2, 3, 4, 5];
+// Trucks a road belongs to: shared north roads list both 4 and 5.
+// (ROUTES is loaded below; these run only after startup.)
+function roadTrucks(road) { return road.trucks && road.trucks.length ? road.trucks : [road.truck]; }
+function roadsForTruck(t) { return ROUTES.filter((r) => roadTrucks(r).includes(t)); }
 const ADMIN_PIN = process.env.ADMIN_PIN || '9999';
 
 const TRUCKS = {
   1: { name: 'Red Single Axle', short: 'Red', color: '#d62728' },
   2: { name: 'Orange Single Axle', short: 'Orange', color: '#e67e22' },
   3: { name: 'Backhoe', short: 'Backhoe', color: '#7d3c98' },
+  4: { name: 'Road Grader', short: 'Grader', color: '#145a32' },
+  5: { name: 'North Truck', short: 'North Truck', color: '#2471a3' },
 };
 const STARTS = {
   1: { lat: 43.5907, lon: -85.3199, label: 'Red start — Buchanan Rd & Highland Trail' },
   2: { lat: 43.5906, lon: -85.3147, label: 'Orange start — Buchanan Rd & East Royal Rd' },
   3: { lat: 43.5906, lon: -85.309, label: 'Backhoe start — Buchanan Rd & West Royal Rd' },
+  4: { lat: 43.61862, lon: -85.324, label: 'Road Grader start — 120th Ave at Red Feather Trail' },
+  5: { lat: 43.61862, lon: -85.324, label: 'North Truck start — 120th Ave at Red Feather Trail' },
 };
 const LANDMARKS = [
   { lat: 43.568905, lon: -85.287453, label: 'Sand pile — dead-end turnaround on Seven Mile Rd, closest to 100th Ave' },
@@ -145,7 +164,7 @@ function roadEnds(road) {
 // Segments are sampled points along each polyline line, so a segment index
 // always maps to the same piece of road on server and frontend (the
 // frontend gets the segment geometry from /api/routes). Total across all
-// 163 roads is a few thousand segments — cheap to check per GPS fix.
+// 252 roads is a few thousand segments — cheap to check per GPS fix.
 const segmentsCache = new Map();
 function roadSegments(road) {
   if (segmentsCache.has(road.id)) return segmentsCache.get(road.id);
@@ -259,30 +278,25 @@ function publicState() {
     history: state.history,
   };
 }
-// A truck PIN sees only its own truck's position/trail/feed, and its
-// road list/counts stay its own truck — but doneRoadIds are NOT
-// filtered: a road another truck helped finish still shows green on
-// every map (admin, the road's own truck, and the helper's phone).
-// doneCount stays scoped to the viewer's own truck, so e.g. Orange
-// still reads x/54 even if it helped finish a Red road.
+// Everyone sees everyone (2026-12-13): positions, trails, progress,
+// feed and doneRoadIds go to every valid PIN unfiltered, so every
+// driver watches all five vehicles live and every road fill green.
+// Only the count stays scoped: a driver's doneCount/totalRoads count
+// its own truck's roads (shared north roads count for both grader and
+// north truck; the site total counts each shared road once).
 function filterState(s, scope) {
   if (scope === 'admin') return s;
-  const myRoads = new Set(ROUTES.filter((r) => r.truck === scope).map((r) => r.id));
+  const myRoads = new Set(roadsForTruck(scope).map((r) => r.id));
   return {
     ...s,
-    doneRoadIds: s.doneRoadIds,
     doneCount: s.doneRoadIds.filter((id) => myRoads.has(id)).length,
     totalRoads: myRoads.size,
-    progress: s.progress.filter((p) => myRoads.has(p.roadId) || s.doneRoadIds.includes(p.roadId)),
-    positions: s.positions.filter((p) => p.truck === scope),
-    trails: (s.trails || []).filter((t) => t.truck === scope),
-    feed: s.feed.filter((f) => !f.truck || f.truck === scope),
   };
 }
 function scopeForPin(pin) {
   if (!pin) return null;
   if (String(pin) === String(ADMIN_PIN)) return 'admin';
-  for (const t of [1, 2, 3]) if (String(pin) === String(PINS[t])) return t;
+  for (const t of ALL_TRUCKS) if (String(pin) === String(PINS[t])) return t;
   return null;
 }
 
@@ -308,7 +322,7 @@ function readBody(req) {
 // POST /api/position — driver GPS. Body: {truck, pin, lat, lon, accuracy?, driverName?}
 function handlePosition(body) {
   const truck = Number(body.truck);
-  if (![1, 2, 3].includes(truck)) return { error: 'bad truck', code: 400 };
+  if (!ALL_TRUCKS.includes(truck)) return { error: 'bad truck', code: 400 };
   if (String(body.pin || '') !== String(PINS[truck])) return { error: 'wrong pin for this truck', code: 401 };
   const lat = Number(body.lat), lon = Number(body.lon);
   if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
@@ -377,7 +391,8 @@ function handlePosition(body) {
 function handleComplete(body) {
   const road = ROAD_BY_ID.get(Number(body.roadId));
   if (!road) return { error: 'unknown road', code: 400 };
-  if (String(body.pin || '') !== String(PINS[road.truck])) return { error: 'wrong pin for this truck', code: 401 };
+  const pinOk = String(body.pin || '') === String(ADMIN_PIN) || roadTrucks(road).some((t) => String(body.pin || '') === String(PINS[t]));
+  if (!pinOk) return { error: 'wrong pin for this truck', code: 401 };
   const driverName = String(body.driverName || '').slice(0, 60);
   if (body.done) {
     state.done[road.id] = { roadId: road.id, doneAt: new Date().toISOString(), source: 'manual', driverName };
@@ -405,10 +420,10 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/health') return sendJson(res, 200, { ok: true, run: state.run.label, doneCount: Object.keys(state.done).length, totalRoads: ROUTES.length });
     if (p === '/api/routes') {
       return sendJson(res, 200, {
-        trucks: [1, 2, 3].map((t) => ({
+        trucks: ALL_TRUCKS.map((t) => ({
           truck: t, name: TRUCKS[t].name, color: TRUCKS[t].color,
-          roads: ROUTES.filter((r) => r.truck === t).length,
-          miles: Math.round(ROUTES.filter((r) => r.truck === t).reduce((s, r) => s + r.miles, 0) * 100) / 100,
+          roads: roadsForTruck(t).length,
+          miles: Math.round(roadsForTruck(t).reduce((s, r) => s + r.miles, 0) * 100) / 100,
           start: STARTS[t],
         })),
         landmarks: LANDMARKS,
@@ -473,7 +488,7 @@ if (require.main === module) {
   server.listen(PORT, HOST, () => {
     console.log(`Canadian Lakes Plow Tracker (public) listening on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
     console.log(`Routes loaded: ${ROUTES.length} roads, ${Object.keys(state.done).length} done in current run.`);
-    console.log('Set TRUCK1_PIN/TRUCK2_PIN/TRUCK3_PIN/ADMIN_PIN env vars to change the default PINs.');
+    console.log('Set TRUCK1_PIN..TRUCK5_PIN/ADMIN_PIN env vars to change the default PINs.');
   });
 }
 module.exports = { server, handlePosition, handleComplete, roadEnds, roadSegments, pointSegmentDistMeters, ROUTES, scopeForPin, publicState, filterState };

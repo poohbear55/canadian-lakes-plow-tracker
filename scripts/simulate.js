@@ -1,6 +1,6 @@
 // Drive one truck through one road end-to-end against a running server,
 // so Grayson can watch the admin map without a real truck.
-// Usage: node scripts/simulate.js <baseUrl> <truck 1|2|3> <pin> [roadName-substring]
+// Usage: node scripts/simulate.js <baseUrl> <truck 1|2|3|4|5> <pin> [roadName-substring]
 //   node scripts/simulate.js http://localhost:3000 2 2202 "Valley Court"
 'use strict';
 const base = process.argv[2] || 'http://localhost:3000';
@@ -10,7 +10,7 @@ const want = (process.argv[5] || '').toLowerCase();
 
 async function main() {
   const routes = await (await fetch(base + '/api/routes')).json();
-  const road = routes.routes.find((r) => r.truck === truck && r.name.toLowerCase().includes(want)) || routes.routes.find((r) => r.truck === truck);
+  const road = routes.routes.find((r) => (r.truck === truck || (r.trucks || []).includes(truck)) && r.name.toLowerCase().includes(want)) || routes.routes.find((r) => r.truck === truck || (r.trucks || []).includes(truck));
   console.log('Driving truck', truck, 'along', road.name, '(order', road.order + ')');
   // Ends: first point of first polyline, last point of last polyline (approx;
   // the server uses the farthest-apart endpoints — for most roads these are it).

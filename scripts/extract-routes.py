@@ -39,11 +39,19 @@ out = [{
     "center": d["center"], "lines": d["lines"],
 } for d in data]
 
+# Bantry Bay Court (re-added to Red 2026-12-13) and the north roads
+# (Trucks 4/5, incl. 5 shared) live only in routes.json / the whole-site
+# map, not in the Muse tracker's routes-data.ts — preserve them.
+if OUT.exists():
+    for d in json.loads(OUT.read_text()):
+        if d["truck"] >= 4 or d["name"] == "Bantry Bay Court":
+            out.append(d)
+
 rows = list(csv.DictReader(CSV.open()))
 csvset = {(int(r["truck"]), int(r["order"]), r["road"]) for r in rows}
-jset = {(d["truck"], d["order"], d["name"]) for d in out}
+jset = {(d["truck"], d["order"], d["name"]) for d in out if d["truck"] < 4}
 assert csvset == jset, f"CSV/JSON mismatch: {sorted(csvset ^ jset)}"
-assert len(out) == 163, len(out)
+assert len(out) == 252, len(out)
 OUT.write_text(json.dumps(out))
 print(f"{len(out)} roads written to {OUT} — matches v11 CSV exactly, "
       f"{round(sum(d['miles'] for d in out), 2)} mi total")

@@ -11,9 +11,9 @@
 <header id="topbar">
   <div>
     <h1>Canadian Lakes Plow Tracker</h1>
-    <p id="subtitle">South of Buchanan Rd &middot; 163 roads &middot; 47.1 mi</p>
+    <p id="subtitle">North + south of Buchanan Rd &middot; one big map &middot; 252 roads &middot; 77.1 mi</p>
   </div>
-  <div id="runInfo"><span id="runLabel">—</span> &middot; <b id="doneCount">0</b>/<span id="totalCount">163</span> done</div>
+  <div id="runInfo"><span id="runLabel">—</span> &middot; <b id="doneCount">0</b>/<span id="totalCount">252</span> done</div>
 </header>
 
 <div id="pinGate" class="overlay hidden">
@@ -34,6 +34,9 @@
       <span><i class="sw" style="background:#d62728"></i>Red Single Axle</span>
       <span><i class="sw" style="background:#e67e22"></i>Orange Single Axle</span>
       <span><i class="sw" style="background:#7d3c98"></i>Backhoe</span>
+      <span><i class="sw" style="background:#145a32"></i>Road Grader (north)</span>
+      <span><i class="sw" style="background:#2471a3"></i>North Truck</span>
+      <span><i class="sw" style="background:#c2185b"></i>Shared — Grader + North Truck</span>
       <span><i class="sw" style="background:#2ca02c"></i>Done / plowed so far (green)</span>
       <span><i class="sw trailSw"></i>Trail — where the truck actually drove</span>
     </div>
@@ -41,8 +44,9 @@
 
   <section id="side">
     <div id="driverNote" class="banner hidden">Drive it your way — do the roads in any order you like. Just finish every highlighted road on your truck.</div>
-    <div id="adminNote" class="banner hidden">Admin view — all three trucks live. Drivers choose their own order, so out-of-order finishes are expected.</div>
+    <div id="adminNote" class="banner hidden">Admin view — all five vehicles live on one big map (north + south). Everyone sees everyone. Drivers choose their own order, so out-of-order finishes are expected.</div>
 
+    <p><a href="/whole-site-map.html">Editable whole-site map — trace to add/delete roads &rarr;</a></p>
     <div id="truckCards"></div>
 
     <div id="controls">
