@@ -18,8 +18,9 @@ process.env.ADMIN_PIN = '9999';
 process.env.SALT1_PIN = '7101';
 process.env.SALT2_PIN = '7202';
 process.env.SALT3_PIN = '7303';
-// Salt test fixture: two shared salt roads (all 3 salt trucks). The
-// shipped public/salt-routes.json stays empty until Grayson traces.
+// Salt test fixture: two shared salt roads (all 3 salt trucks), used
+// for the API tests below. The shipped public/salt-routes.json holds
+// Grayson's real traced salt route (29 roads, loaded 2026-12-13).
 const saltFixture = path.join(process.env.DATA_DIR, 'salt-routes-fixture.json');
 fs.writeFileSync(saltFixture, JSON.stringify([
   { id: 9001, truck: 1, trucks: [1, 2, 3], order: 1, name: 'Salt Test Lane', miles: 0.14, estMin: 2, area: 'Salt', center: [43.591, -85.31],
@@ -370,9 +371,15 @@ assert.ok(r.body.includes('driver') && r.body.includes('app.js'), 'index serves 
   console.log('ok: Test run UI admin-only — hidden by default, driver branch hides it, start guard present');
 
   // 11. SALT system (2026-12-13): completely separate from plow.
-  //     Shipped salt routes file is empty (roads traced later); the
-  //     fixture above loads 2 shared roads for these tests.
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'salt-routes.json'), 'utf8')), [], 'shipped salt-routes.json starts empty');
+  //     Shipped salt routes = Grayson's 18 traces loaded as 29 named
+  //     roads / 15.56 mi; the fixture above loads 2 shared roads for
+  //     the API tests.
+  const shippedSalt = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'salt-routes.json'), 'utf8'));
+  assert.equal(shippedSalt.length, 29, 'shipped salt roads = 29');
+  assert.equal(Math.round(shippedSalt.reduce((a, x) => a + x.miles, 0) * 100) / 100, 15.56, 'shipped salt miles = 15.56');
+  assert.ok(shippedSalt.every((x) => x.trucks.length === 3 && x.lines.length >= 1), 'shipped salt roads shared by all 3 trucks');
+  for (const nm of ['East Royal Road', 'West Royal Road', 'Timberlane Drive', 'Lost Canyon Drive', 'Golf Port Drive North', 'Main Street'])
+    assert.ok(shippedSalt.some((x) => x.name === nm), 'salt route includes ' + nm);
   r = await j('/api/salt/health');
   assert.equal(r.status, 200); assert.equal(r.json.totalRoads, 2, 'salt fixture roads');
   assert.ok(r.json.run.startsWith('Salt run'), 'salt run label');
@@ -387,9 +394,10 @@ assert.ok(r.body.includes('driver') && r.body.includes('app.js'), 'index serves 
   r = await j('/salt-route-map.html');
   assert.equal(r.status, 200);
   assert.ok(r.body.includes('Salt Route Map') && r.body.includes('Salt route marks'), 'editable salt map serves');
-  assert.ok(r.body.includes('cl-salt-route-marks-v1'), 'salt marks own localStorage key');
+  assert.ok(r.body.includes('cl-salt-route-marks-v2'), 'salt marks own localStorage key');
+  assert.ok(r.body.includes('SALT_ROADS') && r.body.includes('count-salt">29<'), 'salt map shows 29 loaded teal roads');
   assert.ok(!r.body.includes('name="tracevehicle"'), 'no per-truck assignment on salt map');
-  console.log('ok: salt pages serve — tracker, editable map, empty shipped routes, shared list');
+  console.log('ok: salt pages serve — tracker, editable map, 29 shipped salt roads, shared list');
 
   // 11b. PIN isolation: salt PINs do not unlock plow, plow PINs do not
   //      unlock salt, wrong/other-truck salt PIN 401, admin PIN works.

@@ -209,13 +209,14 @@ never touch plow progress and vice versa.
   `/salt-route-map.html`. APIs are namespaced under `/api/salt/*`
   (health/routes/state/events/position/complete/reset); state persists
   separately in `data/salt-state.json`.
-- **Salt roads start empty:** `public/salt-routes.json` is `[]` until
-  Grayson traces the salt roads on the editable salt route map (all
-  current roads shown grey as reference), taps **Copy my marks**, and
-  pastes the marks to Muse, who loads them into `salt-routes.json`
-  (each road `trucks:[1,2,3]`) and pushes. With 0 roads the salt
-  tracker and Test run button show a graceful "no salt roads loaded
-  yet" message.
+- **Salt roads loaded (2026-12-13):** Grayson traced 18 salt traces
+  (~15.91 mi) on the editable salt route map; they were map-matched
+  to named roads, overlaps removed (~0.23 mi), and loaded into
+  `public/salt-routes.json` as **29 named roads / 15.56 mi** (each
+  `trucks:[1,2,3]`; rebuild with `scripts/build-salt-routes.py
+  <marks.txt>`). The editable salt map shows the loaded roads teal
+  over the grey reference roads; trace more roads there, Copy my
+  marks, and paste to Muse to add them.
 - **Salt PINs:** set `SALT1_PIN`, `SALT2_PIN`, `SALT3_PIN` in Railway
   Variables to codes Grayson picks before sharing the salt driver
   links. The admin PIN (`ADMIN_PIN`) is shared with the plow admin.
@@ -279,7 +280,7 @@ NOT verified (needs a real deployment + a real phone):
 | `server.js` | The whole backend for both systems: static file serving, plow `/api/*` and salt `/api/salt/*` (routes/state/events SSE/position/complete/reset), isolated state. Zero dependencies. |
 | `public/index.html`, `public/app.js`, `public/style.css` | The frontend: Leaflet map, driver/admin views, PIN gate, GPS tracking, smooth pins, road list + feed. |
 | `public/routes.json` | Plow routes + geometry (249 roads). Regenerate with `scripts/extract-routes.py`. |
-| `public/salt.html`, `public/salt-routes.json`, `public/salt-route-map.html` | Salt tracker page, shared salt road list (starts empty), editable salt tracing map. |
+| `public/salt.html`, `public/salt-routes.json`, `public/salt-route-map.html` | Salt tracker page, shared salt road list (29 roads / 15.56 mi), editable salt tracing map. |
 | `test/test.js` | End-to-end tests (`npm test`). |
 | `scripts/simulate.js` | Drives one truck down one road so you can watch the admin map. |
 | `render.yaml`, `fly.toml`, `Dockerfile` | Deploy configs. |

@@ -13,8 +13,8 @@
 //     shared salt road list (all three trucks can do the same route;
 //     any salt truck can complete any salt road and it counts once),
 //     state in data/salt-state.json, roads in public/salt-routes.json
-//     (starts empty; Grayson traces the salt roads on
-//     /salt-route-map.html and Muse loads them in).
+//     (29 roads / 15.56 mi loaded 2026-12-13 from Grayson's traces
+//     on /salt-route-map.html).
 // Salt runs never touch plow progress and vice versa: separate routes,
 // state files, SSE clients, feeds and PINs (SALT1_PIN..SALT3_PIN; the
 // admin PIN is shared). A plow PIN does not unlock salt and a salt PIN
@@ -414,9 +414,9 @@ const plow = makeSystem({
   stateFile: path.join(DATA_DIR, 'state.json'),
 });
 
-// ---- salt system (separate; roads loaded later from Grayson's marks) ----
+// ---- salt system (separate; roads loaded from Grayson's marks) ----
 // SALT_ROUTES_FILE is a test-only override; production reads
-// public/salt-routes.json (empty list until salt roads are traced).
+// public/salt-routes.json (29 traced salt roads).
 const saltRoutesFile = process.env.SALT_ROUTES_FILE || path.join(PUBLIC_DIR, 'salt-routes.json');
 let saltRoutes = [];
 try { saltRoutes = JSON.parse(fs.readFileSync(saltRoutesFile, 'utf8')); } catch { saltRoutes = []; }
