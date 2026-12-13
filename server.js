@@ -164,7 +164,7 @@ function roadEnds(road) {
 // Segments are sampled points along each polyline line, so a segment index
 // always maps to the same piece of road on server and frontend (the
 // frontend gets the segment geometry from /api/routes). Total across all
-// 252 roads is a few thousand segments — cheap to check per GPS fix.
+// 249 roads is a few thousand segments — cheap to check per GPS fix.
 const segmentsCache = new Map();
 function roadSegments(road) {
   if (segmentsCache.has(road.id)) return segmentsCache.get(road.id);

@@ -31,15 +31,15 @@ async function main() {
   };
   const post = (url, obj) => j(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) });
 
-  // 1. Routes load: 252 unique roads on one big north+south map —
+  // 1. Routes load: 249 unique roads on one big north+south map —
   //    Red 74 (Bantry Bay Court re-added 2026-12-13), Orange 54,
-  //    Backhoe 36, Road Grader 64, North Truck 29; the 5 shared north
-  //    roads count on both north lists but once in the 252 total
-  //    (74+54+36+64+29-5 = 252).
+  //    Backhoe 36, Road Grader 61, North Truck 29; the 5 shared north
+  //    roads count on both north lists but once in the 249 total
+  //    (74+54+36+61+29-5 = 249).
   let r = await j('/api/routes');
   assert.equal(r.status, 200);
-  assert.equal(r.json.routes.length, 252, '252 unique roads');
-  for (const [t, n, miles] of [[1, 74, 22.82], [2, 54, 18.88], [3, 36, 5.75], [4, 64, 18.41], [5, 29, 16.01]]) {
+  assert.equal(r.json.routes.length, 249, '249 unique roads');
+  for (const [t, n, miles] of [[1, 74, 22.82], [2, 54, 18.88], [3, 36, 5.75], [4, 61, 18.21], [5, 29, 16.01]]) {
     const tr = r.json.trucks.find((x) => x.truck === t);
     assert.equal(tr.roads, n, `truck ${t} roads`);
     assert.equal(tr.miles, miles, `truck ${t} miles`);
@@ -50,14 +50,14 @@ async function main() {
   assert.equal(shared.length, 5, '5 shared grader+north-truck roads');
   assert.ok(shared.every((x) => x.trucks.includes(4) && x.trucks.includes(5)), 'shared roads belong to trucks 4+5');
   assert.ok(!r.json.routes.some((x) => x.name === 'Rose Court' && (x.truck === 4 || (x.trucks || []).includes(4))), 'Rose Court never on grader');
-  console.log('ok: routes 252 unique (74/54/36/64/29, 5 shared counted once), Bantry on Red, 2 landmarks');
+  console.log('ok: routes 249 unique (74/54/36/61/29, 5 shared counted once), Bantry on Red, 2 landmarks');
 
   // 2. Frontend serves and contains the driver-lock logic.
   r = await j('/');
   assert.equal(r.status, 200);
 assert.ok(r.body.includes('driver') && r.body.includes('app.js'), 'index serves with driver mode');
   assert.ok(r.body.includes('/whole-site-map.html'), 'tracker links to editable whole-site map');
-  assert.ok(r.body.includes('252 roads'), 'one big map subtitle');
+  assert.ok(r.body.includes('249 roads'), 'one big map subtitle');
   console.log('ok: frontend serves, driver-lock code present');
 
   // 3. PINs enforced: no pin / wrong pin rejected.
@@ -239,7 +239,7 @@ assert.ok(r.body.includes('driver') && r.body.includes('app.js'), 'index serves 
   assert.equal(st.json.totalRoads, 54, 'Orange count is its own 54 roads');
   assert.ok(st.json.positions.some((p) => p.truck === 2), 'Orange sees its own position');
   st = await j('/api/state?pin=9999');
-  assert.equal(st.json.totalRoads, 252, 'admin counts 252 unique roads');
+  assert.equal(st.json.totalRoads, 249, 'admin counts 249 unique roads');
   console.log('ok: everyone-sees-everyone state — all positions/trails, own-truck counts');
 
   // 6b. North vehicles: grader (4) and north truck (5) track like
@@ -253,7 +253,7 @@ assert.ok(r.body.includes('driver') && r.body.includes('app.js'), 'index serves 
     await post('/api/position', { truck: 5, pin: '5505', lat: (seg.a[0] + seg.b[0]) / 2, lon: (seg.a[1] + seg.b[1]) / 2, driverName: 'Test' });
   }
   st = await j('/api/state?pin=4404');
-  assert.equal(st.json.totalRoads, 64, 'grader count 64');
+  assert.equal(st.json.totalRoads, 61, 'grader count 61');
   assert.ok(st.json.doneRoadIds.includes(ranger.id), 'shared road done by north truck shows done to grader');
   assert.equal(st.json.doneCount, 1, 'shared road counts in grader done count');
   assert.ok(st.json.positions.some((p) => p.truck === 5), 'grader PIN sees north truck pin live');

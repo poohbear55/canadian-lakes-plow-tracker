@@ -11,14 +11,14 @@ no public link. This app has its own small server, so it can do both.
 
 ## What it does
 
-- **One big map, north + south, 252 unique roads, 77.1 mi:** Red Single
+- **One big map, north + south, 249 unique roads, 76.9 mi:** Red Single
   Axle 74 roads / 22.82 mi (Bantry Bay Court re-added 2026-12-13),
   Orange Single Axle 54 / 18.88 mi (Washington Avenue and Spruce Street
   removed 2026-12-13), Backhoe 36 / 5.75 mi, Road Grader (Truck 4, dark
-  green, north) 64 / 18.41 mi, North Truck (Truck 5, blue) 29 / 16.01 mi.
+  green, north) 61 / 18.21 mi, North Truck (Truck 5, blue) 29 / 16.01 mi.
   The 5 shared north roads (Timberlane, Lost Canyon, Birdie, North
   Island, Ranger) are on both north lists, drawn pink/magenta, counted
-  once in the 252 site total, and completable by either vehicle.
+  once in the 249 site total, and completable by either vehicle.
   Admin opens framed on the whole site; driver links open on their own
   truck and can zoom/pan out. The editable trace-to-add/delete map is
   linked from the tracker at `/whole-site-map.html` and links back.
@@ -212,7 +212,7 @@ Railway does not auto-deploy. After a push to GitHub main:
 
 Verified locally (`npm test`, re-run 2026-12-13 after the north +
 everyone-sees-everyone upgrade):
-- 252 unique roads load, 74/54/36/64/29 per vehicle (5 shared counted
+- 249 unique roads load, 74/54/36/61/29 per vehicle (5 shared counted
   once), Bantry Bay Court on Red, Rose Court not on the grader.
 - PINs enforced (401 with no/wrong PIN); every PIN sees all five
   vehicles' pins/trails, counts stay own-truck; a shared road driven

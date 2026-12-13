@@ -326,7 +326,7 @@
     pin = value;
     sessionStorage.setItem('plow.pin', pin);
     const data = await r.json();
-    // Scope: admin PIN counts all 252 unique roads; a truck PIN counts
+    // Scope: admin PIN counts all 249 unique roads; a truck PIN counts
     // only its own truck's roads (positions/trails are everyone's).
     pinScope = data.totalRoads === ROUTES.length ? 'admin' : (myTruck || ALL_TRUCKS.find((t) => roadsForTruck(t).length === data.totalRoads));
     if (driverOnly) pinScope = linkTruck; // driver link is always that truck

@@ -51,7 +51,7 @@ rows = list(csv.DictReader(CSV.open()))
 csvset = {(int(r["truck"]), int(r["order"]), r["road"]) for r in rows}
 jset = {(d["truck"], d["order"], d["name"]) for d in out if d["truck"] < 4}
 assert csvset == jset, f"CSV/JSON mismatch: {sorted(csvset ^ jset)}"
-assert len(out) == 252, len(out)
+assert len(out) == 249, len(out)  # grader A/B/C Court removed 2026-12-13
 OUT.write_text(json.dumps(out))
 print(f"{len(out)} roads written to {OUT} — matches v11 CSV exactly, "
       f"{round(sum(d['miles'] for d in out), 2)} mi total")
