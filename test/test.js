@@ -15,6 +15,19 @@ process.env.TRUCK3_PIN = '3303';
 process.env.TRUCK4_PIN = '4404';
 process.env.TRUCK5_PIN = '5505';
 process.env.ADMIN_PIN = '9999';
+process.env.SALT1_PIN = '7101';
+process.env.SALT2_PIN = '7202';
+process.env.SALT3_PIN = '7303';
+// Salt test fixture: two shared salt roads (all 3 salt trucks). The
+// shipped public/salt-routes.json stays empty until Grayson traces.
+const saltFixture = path.join(process.env.DATA_DIR, 'salt-routes-fixture.json');
+fs.writeFileSync(saltFixture, JSON.stringify([
+  { id: 9001, truck: 1, trucks: [1, 2, 3], order: 1, name: 'Salt Test Lane', miles: 0.14, estMin: 2, area: 'Salt', center: [43.591, -85.31],
+    lines: [[[43.59, -85.31], [43.5905, -85.31], [43.591, -85.31], [43.5915, -85.31], [43.592, -85.31]]] },
+  { id: 9002, truck: 1, trucks: [1, 2, 3], order: 2, name: 'Salt Test Drive', miles: 0.14, estMin: 2, area: 'Salt', center: [43.601, -85.31],
+    lines: [[[43.60, -85.31], [43.6005, -85.31], [43.601, -85.31], [43.6015, -85.31], [43.602, -85.31]]] },
+]));
+process.env.SALT_ROUTES_FILE = saltFixture;
 
 const { server, roadEnds } = require('../server.js');
 
@@ -355,6 +368,92 @@ assert.ok(r.body.includes('driver') && r.body.includes('app.js'), 'index serves 
   assert.ok(r.body.includes("$('testRunBtn').classList.add('hidden')"), 'driver branch hides Test run button');
   assert.ok(r.body.includes('buildTestPath') && r.body.includes('TEST_TICK_MS'), 'test path builder + throttled posting present');
   console.log('ok: Test run UI admin-only — hidden by default, driver branch hides it, start guard present');
+
+  // 11. SALT system (2026-12-13): completely separate from plow.
+  //     Shipped salt routes file is empty (roads traced later); the
+  //     fixture above loads 2 shared roads for these tests.
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'salt-routes.json'), 'utf8')), [], 'shipped salt-routes.json starts empty');
+  r = await j('/api/salt/health');
+  assert.equal(r.status, 200); assert.equal(r.json.totalRoads, 2, 'salt fixture roads');
+  assert.ok(r.json.run.startsWith('Salt run'), 'salt run label');
+  r = await j('/api/salt/routes');
+  assert.equal(r.json.trucks.length, 3, '3 salt trucks');
+  for (const tr of r.json.trucks) assert.equal(tr.roads, 2, 'every salt truck shares the whole route');
+  assert.ok(r.json.routes.every((x) => x.trucks.length === 3), 'salt roads belong to all 3 trucks');
+  r = await j('/salt.html');
+  assert.equal(r.status, 200);
+  assert.ok(r.body.includes('Salt Tracker') && r.body.includes('Test run — all 3 salt trucks'), 'salt page + test button');
+  assert.ok(r.body.includes("/api/salt"), 'salt page uses salt API');
+  r = await j('/salt-route-map.html');
+  assert.equal(r.status, 200);
+  assert.ok(r.body.includes('Salt Route Map') && r.body.includes('Salt route marks'), 'editable salt map serves');
+  assert.ok(r.body.includes('cl-salt-route-marks-v1'), 'salt marks own localStorage key');
+  assert.ok(!r.body.includes('name="tracevehicle"'), 'no per-truck assignment on salt map');
+  console.log('ok: salt pages serve — tracker, editable map, empty shipped routes, shared list');
+
+  // 11b. PIN isolation: salt PINs do not unlock plow, plow PINs do not
+  //      unlock salt, wrong/other-truck salt PIN 401, admin PIN works.
+  assert.equal((await j('/api/state?pin=7101')).status, 401, 'salt PIN rejected by plow');
+  assert.equal((await j('/api/salt/state?pin=1101')).status, 401, 'plow PIN rejected by salt');
+  assert.equal((await j('/api/salt/state')).status, 401, 'salt state needs PIN');
+  assert.equal((await post('/api/salt/position', { truck: 1, pin: '7202', lat: 43.59, lon: -85.31 })).status, 401, "another salt truck's PIN 401");
+  assert.equal((await post('/api/salt/position', { truck: 4, pin: '7101', lat: 43.59, lon: -85.31 })).status, 400, 'no salt truck 4');
+  for (const t of [1, 2, 3]) {
+    r = await post('/api/salt/position', { truck: t, pin: '9999', lat: 43.59, lon: -85.31, driverName: 'Test run' });
+    assert.equal(r.status, 200, 'admin PIN accepted for salt truck ' + t);
+  }
+  st = await j('/api/salt/state?pin=7101');
+  assert.equal(st.json.scope, 1, 'salt driver scope reported');
+  assert.equal(st.json.positions.length, 3, 'salt everyone-sees-everyone positions');
+  assert.equal(st.json.totalRoads, 2, 'salt driver total = shared route');
+  st = await j('/api/salt/state?pin=9999');
+  assert.equal(st.json.scope, 'admin', 'salt admin scope reported');
+  console.log('ok: salt PIN scoping — isolated from plow, admin test-run positions work');
+
+  // 11c. Shared-route completion counts once: Salt Truck 2 drives Salt
+  //      Test Lane end-to-end; it is done once in the total and shows
+  //      done to all three salt trucks; plow state is untouched.
+  r = await post('/api/salt/reset', { pin: '9999' }); assert.equal(r.status, 200);
+  r = await post('/api/reset', { pin: '9999' }); assert.equal(r.status, 200);
+  const saltRoads = (await j('/api/salt/routes')).json.routes;
+  const saltLane = saltRoads.find((x) => x.id === 9001);
+  for (const seg of saltLane.segments) {
+    await post('/api/salt/position', { truck: 2, pin: '7202', lat: (seg.a[0] + seg.b[0]) / 2, lon: (seg.a[1] + seg.b[1]) / 2, driverName: 'Test' });
+  }
+  st = await j('/api/salt/state?pin=9999');
+  assert.equal(st.json.doneCount, 1, 'shared salt road counted once');
+  assert.ok(st.json.doneRoadIds.includes(9001));
+  for (const pin of ['7101', '7202', '7303']) {
+    st = await j('/api/salt/state?pin=' + pin);
+    assert.equal(st.json.doneCount, 1, 'salt PIN ' + pin + ' sees shared road done');
+    assert.ok((st.json.trails || []).some((t) => t.truck === 2), 'salt PIN ' + pin + ' sees truck 2 trail');
+  }
+  st = await j('/api/state?pin=9999');
+  assert.equal(st.json.doneCount, 0, 'plow done untouched by salt driving');
+  assert.equal(st.json.positions.length, 0, 'plow positions untouched by salt');
+  // Manual mark accepts any salt truck PIN (shared route).
+  r = await post('/api/salt/complete', { roadId: 9002, pin: '7303', done: true });
+  assert.equal(r.status, 200, 'any salt PIN can mark shared road');
+  st = await j('/api/salt/state?pin=9999');
+  assert.equal(st.json.doneCount, 2);
+  console.log('ok: salt shared route — any truck completes, counts once, plow untouched');
+
+  // 11d. Reset isolation: plow reset does not clear salt; salt reset
+  //      does not clear plow.
+  r = await post('/api/complete', { roadId: 1001, pin: '1101', done: true }); assert.equal(r.status, 200);
+  r = await post('/api/reset', { pin: '9999' }); assert.equal(r.status, 200);
+  st = await j('/api/salt/state?pin=9999');
+  assert.equal(st.json.doneCount, 2, 'plow reset leaves salt run alone');
+  r = await post('/api/complete', { roadId: 1001, pin: '1101', done: true }); assert.equal(r.status, 200);
+  r = await post('/api/salt/reset', { pin: '9999' }); assert.equal(r.status, 200);
+  st = await j('/api/salt/state?pin=9999');
+  assert.equal(st.json.doneCount, 0, 'salt reset clears salt');
+  assert.deepEqual(st.json.trails || [], [], 'salt reset clears salt trails');
+  st = await j('/api/state?pin=9999');
+  assert.equal(st.json.doneCount, 1, 'salt reset leaves plow run alone');
+  assert.equal(st.json.totalRoads, 249, 'plow still 249');
+  console.log('ok: salt/plow reset isolation');
+
 
   server.close();
   console.log('\nALL TESTS PASSED');

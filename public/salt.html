@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Canadian Lakes Salt Tracker</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="topbar">
+  <div>
+    <h1>Canadian Lakes Salt Tracker</h1>
+    <p id="subtitle">One shared salt route &middot; all 3 salt trucks can do the same route &middot; separate from the plow tracker</p>
+  </div>
+  <div id="runInfo"><span id="runLabel">—</span> &middot; <b id="doneCount">0</b>/<span id="totalCount">0</span> done</div>
+</header>
+
+<div id="pinGate" class="overlay hidden">
+  <div class="card">
+    <h2 id="pinTitle">Enter PIN</h2>
+    <p id="pinText"></p>
+    <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" maxlength="12">
+    <p id="pinError" class="error"></p>
+    <button id="pinSubmit">Unlock</button>
+    <p class="hint">Ask Grayson for your truck PIN. The admin PIN unlocks the all-trucks view.</p>
+  </div>
+</div>
+
+<main>
+  <section id="mapWrap">
+    <div id="map"></div>
+    <div id="mapLegend">
+      <span><i class="sw" style="background:#00acc1"></i>Salt Truck 1</span>
+      <span><i class="sw" style="background:#ad1457"></i>Salt Truck 2</span>
+      <span><i class="sw" style="background:#558b2f"></i>Salt Truck 3</span>
+      <span><i class="sw" style="background:#607d8b"></i>Salt route — shared by all 3 trucks</span>
+      <span><i class="sw" style="background:#2ca02c"></i>Done / salted so far (green)</span>
+      <span><i class="sw trailSw"></i>Trail — where the truck actually drove</span>
+    </div>
+  </section>
+
+  <section id="side">
+    <div id="driverNote" class="banner hidden">Drive it your way — all three salt trucks share the same route. Do the roads in any order; any truck can finish any salt road, and it counts once for everybody.</div>
+    <div id="adminNote" class="banner hidden">Salt admin view — all three salt trucks live on one shared route, completely separate from the plow tracker. Everyone sees everyone.</div>
+
+    <p><a href="/salt-route-map.html">Editable salt route map — trace the salt roads &rarr;</a><br><a href="/">&larr; Live plow tracker</a></p>
+    <div id="truckCards"></div>
+
+    <div id="controls">
+      <button id="trackBtn" class="hidden">▶ Start GPS tracking</button>
+      <button id="stopBtn" class="hidden">■ Stop tracking</button>
+      <button id="followBtn" class="hidden">◎ Follow my truck</button>
+      <span id="gpsStatus"></span>
+      <button id="testRunBtn" class="hidden">▶ Test run — all 3 salt trucks</button>
+      <button id="testStopBtn" class="hidden danger">■ Stop test run</button>
+      <span id="testStatus"></span>
+      <button id="resetBtn" class="hidden danger">Start a new run (clears done roads)</button>
+    </div>
+    <p id="testWarning" class="hint hidden">Test run (admin only) simulates all three salt trucks driving the shared salt route at once. It needs salt roads loaded first — trace them on the editable salt route map. It marks roads done like a real run — afterwards press <b>Start a new run (clears done roads)</b> to clear it before real plowing.</p>
+
+    <h2 id="listTitle">Roads</h2>
+    <p id="suggested"></p>
+    <ul id="roadList"></ul>
+
+    <h2>Recent activity</h2>
+    <ul id="feed"></ul>
+  </section>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+window.TRACKER_CONFIG = {
+  apiBase: '/api/salt',
+  storagePrefix: 'salt',
+  sharedColor: '#607d8b',
+  emptyMessage: 'No salt roads loaded yet — trace them on the editable salt route map, copy your marks, and send them to Muse to load in.',
+  trucks: {
+    1: { name: 'Salt Truck 1', color: '#00acc1' },
+    2: { name: 'Salt Truck 2', color: '#ad1457' },
+    3: { name: 'Salt Truck 3', color: '#558b2f' }
+  }
+};
+</script>
+<script src="app.js"></script>
+</body>
+</html>

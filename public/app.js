@@ -22,20 +22,27 @@
 // entered (server accepts it for any truck). Never on driver links.
 (function () {
   'use strict';
+  // One frontend, two systems: plow (default) and salt (/salt.html sets
+  // window.TRACKER_CONFIG before loading this file). Salt is completely
+  // separate — own API namespace, own PIN storage, three trucks sharing
+  // one route list.
+  const CFG = window.TRACKER_CONFIG || {};
+  const API = CFG.apiBase || '/api';
+  const STORE = CFG.storagePrefix || 'plow';
   const params = new URLSearchParams(location.search);
   const isDriverLink = params.get('driver') === '1' || location.hash.indexOf('driver') >= 0;
-  const ALL_TRUCKS = [1, 2, 3, 4, 5];
+  const ALL_TRUCKS = CFG.trucks ? Object.keys(CFG.trucks).map(Number) : [1, 2, 3, 4, 5];
   const linkTruck = ALL_TRUCKS.includes(Number(params.get('truck'))) ? Number(params.get('truck')) : null;
   const driverOnly = isDriverLink || !!linkTruck;
 
-  const TRUCKS = {
+  const TRUCKS = CFG.trucks || {
     1: { name: 'Red Single Axle', color: '#d62728' },
     2: { name: 'Orange Single Axle', color: '#e67e22' },
     3: { name: 'Backhoe', color: '#7d3c98' },
     4: { name: 'Road Grader', color: '#145a32' },
     5: { name: 'North Truck', color: '#2471a3' },
   };
-  const SHARED_COLOR = '#c2185b'; // grader + north truck shared roads
+  const SHARED_COLOR = CFG.sharedColor || '#c2185b'; // shared-route road colour
   const roadTrucks = (road) => (road.trucks && road.trucks.length ? road.trucks : [road.truck]);
   const roadsForTruck = (t) => ROUTES.filter((r) => roadTrucks(r).includes(t));
   const orderFor = (road, t) => (road.orders && road.orders[t] != null ? road.orders[t] : road.order);
@@ -43,7 +50,7 @@
   let ROUTES = [];
   let LANDMARKS = [];
   let state = null; // last /api/state or SSE payload
-  let pin = sessionStorage.getItem('plow.pin') || '';
+  let pin = sessionStorage.getItem(STORE + '.pin') || '';
   let pinScope = null; // 'admin' or 1..5
   let myTruck = driverOnly ? linkTruck : null; // driver: fixed; admin: null (all)
   let tracking = false;
@@ -181,7 +188,7 @@
     if (!b) return;
     const roadId = Number(b.dataset.road);
     const done = b.dataset.done === '1';
-    const r = await fetch('/api/complete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const r = await fetch(API + '/complete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ roadId, pin, done, driverName: driverName() }) });
     if (!r.ok) alert('Could not save — check your PIN.');
     else map.closePopup();
@@ -290,9 +297,11 @@
         list.appendChild(li);
       }
     }
-    $('suggested').textContent = suggested
-      ? 'Suggested next: ' + suggested.name + ' (' + TRUCKS[suggested.truck].name + ') — any highlighted road can be done in any order.'
-      : 'All roads done — nice work.';
+    $('suggested').textContent = !ROUTES.length
+      ? (CFG.emptyMessage || 'No roads loaded yet.')
+      : suggested
+        ? 'Suggested next: ' + suggested.name + ' (' + TRUCKS[suggested.truck].name + ') — any highlighted road can be done in any order.'
+        : 'All roads done — nice work.';
     // feed
     const feed = $('feed');
     feed.innerHTML = '';
@@ -308,36 +317,37 @@
     const cb = e.target.closest && e.target.closest('input[type=checkbox][data-road]');
     if (!cb) return;
     const roadId = Number(cb.dataset.road);
-    const r = await fetch('/api/complete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const r = await fetch(API + '/complete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ roadId, pin, done: cb.checked, driverName: driverName() }) });
     if (!r.ok) { alert('Could not save — check your PIN.'); cb.checked = !cb.checked; }
   });
 
   // ---------- PIN gate ----------
-  function driverName() { return (sessionStorage.getItem('plow.name') || '').slice(0, 60); }
+  function driverName() { return (sessionStorage.getItem(STORE + '.name') || '').slice(0, 60); }
   function showPinGate() {
     $('pinGate').classList.remove('hidden');
     const truckName = driverOnly && linkTruck ? TRUCKS[linkTruck].name : 'Admin (all trucks)';
     $('pinTitle').textContent = driverOnly ? 'Enter your ' + truckName + ' PIN' : 'Enter PIN';
     $('pinText').textContent = driverOnly
       ? 'This link is locked to ' + truckName + '. Enter that truck’s PIN to start tracking. No admin view on a driver link.'
-      : 'Enter a truck PIN to track that truck, or the admin PIN for the admin view. Either way you see all five vehicles live on the one big map.';
+      : 'Enter a truck PIN to track that truck, or the admin PIN for the admin view. Either way you see all ' + ALL_TRUCKS.length + ' vehicles live on the one big map.';
     $('pinInput').focus();
   }
   async function unlock() {
     const value = $('pinInput').value.trim();
     if (!value) return;
-    const r = await fetch('/api/state?pin=' + encodeURIComponent(value));
+    const r = await fetch(API + '/state?pin=' + encodeURIComponent(value));
     if (!r.ok) { $('pinError').textContent = 'Wrong PIN — try again.'; return; }
     pin = value;
-    sessionStorage.setItem('plow.pin', pin);
+    sessionStorage.setItem(STORE + '.pin', pin);
     const data = await r.json();
     // Scope: admin PIN counts all 249 unique roads; a truck PIN counts
     // only its own truck's roads (positions/trails are everyone's).
-    pinScope = data.totalRoads === ROUTES.length ? 'admin' : (myTruck || ALL_TRUCKS.find((t) => roadsForTruck(t).length === data.totalRoads));
+    pinScope = data.scope !== undefined ? data.scope
+      : (data.totalRoads === ROUTES.length ? 'admin' : (myTruck || ALL_TRUCKS.find((t) => roadsForTruck(t).length === data.totalRoads)));
     if (driverOnly) pinScope = linkTruck; // driver link is always that truck
     if (driverOnly && !linkTruck) {
-      $('pinError').textContent = 'This driver link needs &truck=1 (Red), &truck=2 (Orange), &truck=3 (Backhoe), &truck=4 (Road Grader) or &truck=5 (North Truck).';
+      $('pinError').textContent = 'This driver link needs ' + ALL_TRUCKS.map((t) => '&truck=' + t + ' (' + TRUCKS[t].name + ')').join(', ') + '.';
       return;
     }
     if (pinScope === 'admin') myTruck = null;
@@ -369,13 +379,14 @@
       $('trackBtn').classList.remove('hidden');
       $('followBtn').classList.remove('hidden');
       $('listTitle').textContent = TRUCKS[myTruck].name + ' — roads';
-      map.setView([STARTS[myTruck].lat, STARTS[myTruck].lon], 14);
+      if (STARTS[myTruck]) map.setView([STARTS[myTruck].lat, STARTS[myTruck].lon], 14);
+      else map.fitBounds(WHOLE_SITE_BOUNDS);
     }
   }
   $('resetBtn').addEventListener('click', async () => {
     if (!confirm('Start a new run? This clears all done roads and starts fresh.')) return;
     stopTestRun(''); // a running test would just re-mark roads after the reset
-    const r = await fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) });
+    const r = await fetch(API + '/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) });
     if (!r.ok) alert('Reset failed — admin PIN required.');
   });
 
@@ -400,7 +411,7 @@
     lastSent = now;
     lastPos = pos;
     if (followMe) map.panTo([pos.coords.latitude, pos.coords.longitude], { animate: true });
-    fetch('/api/position', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    fetch(API + '/position', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ truck: myTruck, pin, lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy || null, driverName: driverName(), clientTs: now }) })
       .catch(() => {});
     $('gpsStatus').textContent = 'Sending position… ' + new Date().toLocaleTimeString();
@@ -410,7 +421,7 @@
     let name = driverName();
     if (!name) {
       name = prompt('Your name (shown to Grayson on the admin map):') || '';
-      sessionStorage.setItem('plow.name', name);
+      sessionStorage.setItem(STORE + '.name', name);
     }
     tracking = true;
     $('trackBtn').classList.add('hidden');
@@ -491,12 +502,12 @@
       if (testIndex[t] >= path.length) continue;
       active++;
       const p = path[testIndex[t]++];
-      fetch('/api/position', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      fetch(API + '/position', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ truck: t, pin, lat: p[0], lon: p[1], accuracy: 5, driverName: 'Test run', clientTs: Date.now() }) })
         .catch(() => {});
     }
     if (!active) {
-      stopTestRun('Test run finished — all five trucks drove their routes. Press "Start a new run (clears done roads)" to clear it.');
+      stopTestRun('Test run finished — all ' + ALL_TRUCKS.length + ' trucks drove their routes. Press "Start a new run (clears done roads)" to clear it.');
       return;
     }
     $('testStatus').textContent = 'Test run going… ' + Math.round((posted / total) * 100) + '% of the drive posted.';
@@ -504,7 +515,11 @@
   function startTestRun() {
     if (pinScope !== 'admin' || driverOnly) return; // admin view only, never a driver link
     if (testTimer) return;
-    if (!confirm('Start the test run? All five trucks will simulate driving their routes (about 4–5 minutes) and roads will mark done like a real run. Afterwards press "Start a new run (clears done roads)" to clear it.')) return;
+    if (!ROUTES.length) {
+      $('testStatus').textContent = CFG.emptyMessage || 'No roads loaded yet — nothing for the test run to drive.';
+      return;
+    }
+    if (!confirm('Start the test run? All ' + ALL_TRUCKS.length + ' trucks will simulate driving their routes and roads will mark done like a real run. Afterwards press "Start a new run (clears done roads)" to clear it.')) return;
     testPaths = {};
     testIndex = {};
     for (const t of ALL_TRUCKS) { testPaths[t] = buildTestPath(t); testIndex[t] = 0; }
@@ -530,14 +545,14 @@
   let es = null;
   function connectSSE() {
     if (es) es.close();
-    es = new EventSource('/api/events?pin=' + encodeURIComponent(pin));
+    es = new EventSource(API + '/events?pin=' + encodeURIComponent(pin));
     es.onmessage = (ev) => { try { state = JSON.parse(ev.data); render(); } catch { /* ignore */ } };
     es.onerror = () => { /* browser auto-reconnects; state re-syncs on reconnect */ };
   }
   setInterval(() => { if (state) render(); }, 30000); // refresh "last seen" text
 
   // ---------- boot ----------
-  fetch('/api/routes').then((r) => r.json()).then((data) => {
+  fetch(API + '/routes').then((r) => r.json()).then((data) => {
     ROUTES = data.routes;
     LANDMARKS = data.landmarks;
     for (const t of data.trucks) STARTS[t.truck] = t.start;
@@ -546,7 +561,7 @@
     refreshLabels();
     $('totalCount').textContent = ROUTES.length;
     if (driverOnly && !linkTruck) {
-      $('pinText').textContent = 'Pick your truck first — this link needs &truck=1 (Red), &truck=2 (Orange), &truck=3 (Backhoe), &truck=4 (Road Grader) or &truck=5 (North Truck).';
+      $('pinText').textContent = 'Pick your truck first — this link needs ' + ALL_TRUCKS.map((t) => '&truck=' + t + ' (' + TRUCKS[t].name + ')').join(', ') + '.';
     }
     // If we already have a PIN this session, try it silently.
     if (pin) {

@@ -192,13 +192,43 @@ docker run -d -p 3000:3000 \
 Put it behind HTTPS (e.g. Caddy/Nginx) — phone GPS will not work over
 plain HTTP on a public host.
 
+## Salt tracker — separate system, same service (2026-12-13)
+
+A completely separate salt route system lives on the same Railway
+service (no extra cost), with its own pages, state and PINs. Salt runs
+never touch plow progress and vice versa.
+
+- **One shared salt route, three salt trucks:** Salt Truck 1/2/3 all
+  share the same road list — any salt truck can complete any salt road
+  and it counts once for everybody. Same live rules as plow: pins
+  everyone-sees-everyone, dotted trails, progressive green, amber
+  started, done only both ends + >=80% covered, driver links locked to
+  their own truck, admin view, admin Test run button, reset run.
+- **Pages:** salt admin `/salt.html`, salt driver links
+  `/salt.html?driver=1&truck=1..3`, editable salt route map
+  `/salt-route-map.html`. APIs are namespaced under `/api/salt/*`
+  (health/routes/state/events/position/complete/reset); state persists
+  separately in `data/salt-state.json`.
+- **Salt roads start empty:** `public/salt-routes.json` is `[]` until
+  Grayson traces the salt roads on the editable salt route map (all
+  current roads shown grey as reference), taps **Copy my marks**, and
+  pastes the marks to Muse, who loads them into `salt-routes.json`
+  (each road `trucks:[1,2,3]`) and pushes. With 0 roads the salt
+  tracker and Test run button show a graceful "no salt roads loaded
+  yet" message.
+- **Salt PINs:** set `SALT1_PIN`, `SALT2_PIN`, `SALT3_PIN` in Railway
+  Variables to codes Grayson picks before sharing the salt driver
+  links. The admin PIN (`ADMIN_PIN`) is shared with the plow admin.
+  Salt PINs do not unlock plow and plow PINs do not unlock salt.
+
 ## Updating on Railway (Grayson)
 
 Railway does not auto-deploy. After a push to GitHub main:
 1. Open the Railway project, service `canadian-lakes-plow-tracker`.
 2. Settings -> Source -> Upstream Repo -> **Check for updates** -> **Update**.
-3. Variables tab: add `TRUCK4_PIN` and `TRUCK5_PIN` with codes you pick
-   (before sharing the Truck 4/5 driver links).
+3. Variables tab: add `TRUCK4_PIN`/`TRUCK5_PIN` and
+   `SALT1_PIN`/`SALT2_PIN`/`SALT3_PIN` with codes you pick (before
+   sharing those driver links).
 4. A redeploy resets the live run to 0 done — update between storms.
 
 ## What still needs Grayson
@@ -246,9 +276,10 @@ NOT verified (needs a real deployment + a real phone):
 
 | File | What it is |
 |---|---|
-| `server.js` | The whole backend: static file serving, `/api/routes`, `/api/state`, `/api/events` (SSE), `/api/position`, `/api/complete`, `/api/reset`. Zero dependencies. |
+| `server.js` | The whole backend for both systems: static file serving, plow `/api/*` and salt `/api/salt/*` (routes/state/events SSE/position/complete/reset), isolated state. Zero dependencies. |
 | `public/index.html`, `public/app.js`, `public/style.css` | The frontend: Leaflet map, driver/admin views, PIN gate, GPS tracking, smooth pins, road list + feed. |
-| `public/routes.json` | v11 routes + geometry (165 roads). Regenerate with `scripts/extract-routes.py`. |
+| `public/routes.json` | Plow routes + geometry (249 roads). Regenerate with `scripts/extract-routes.py`. |
+| `public/salt.html`, `public/salt-routes.json`, `public/salt-route-map.html` | Salt tracker page, shared salt road list (starts empty), editable salt tracing map. |
 | `test/test.js` | End-to-end tests (`npm test`). |
 | `scripts/simulate.js` | Drives one truck down one road so you can watch the admin map. |
 | `render.yaml`, `fly.toml`, `Dockerfile` | Deploy configs. |
