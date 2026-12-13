@@ -314,6 +314,48 @@ assert.ok(r.body.includes('driver') && r.body.includes('app.js'), 'index serves 
   assert.deepEqual(st.json.progress, [], 'reset clears covered segments too');
   console.log('ok: admin reset starts a fresh run');
 
+  // 10. Admin Test run (2026-12-13): the admin PIN posts positions for
+  //     any truck 1-5 (so Grayson can simulate all five from the admin
+  //     view without truck PINs); wrong PINs and another truck's PIN
+  //     are still 401; driving a road with the admin PIN completes it
+  //     under the same both-ends + >=80% rule.
+  r = await post('/api/reset', { pin: '9999' });
+  assert.equal(r.status, 200);
+  for (const t of [1, 2, 3, 4, 5]) {
+    const c = routes.find((x) => x.truck === t).center;
+    r = await post('/api/position', { truck: t, pin: '9999', lat: c[0], lon: c[1], driverName: 'Test run' });
+    assert.equal(r.status, 200, 'admin PIN accepted for truck ' + t + ' position');
+  }
+  st = await j('/api/state?pin=9999');
+  assert.equal(st.json.positions.length, 5, 'all five simulated trucks have live pins');
+  assert.equal((await post('/api/position', { truck: 4, pin: '0000', lat: 43.61, lon: -85.30 })).status, 401, 'wrong PIN still 401');
+  assert.equal((await post('/api/position', { truck: 5, pin: '0000', lat: 43.61, lon: -85.30 })).status, 401, 'wrong PIN still 401 (truck 5)');
+  assert.equal((await post('/api/position', { truck: 1, pin: '2202', lat: 43.59, lon: -85.31 })).status, 401, "another truck's PIN does not post for truck 1");
+  r = await post('/api/reset', { pin: '9999' });
+  assert.equal(r.status, 200);
+  for (const seg of road.segments) {
+    await post('/api/position', { truck: 1, pin: '9999', lat: (seg.a[0] + seg.b[0]) / 2, lon: (seg.a[1] + seg.b[1]) / 2, driverName: 'Test run' });
+  }
+  st = await j('/api/state?pin=9999');
+  assert.ok(st.json.doneRoadIds.includes(1001), 'admin-PIN drive completes Montreal Lane end-to-end');
+  console.log('ok: admin Test run positions — admin PIN works for trucks 1-5, wrong/other-truck PIN 401, road completes');
+
+  // 10b. Test run UI is admin-only: button + stop + reset warning on
+  //      the page, shown only in the admin branch of setupAfterUnlock,
+  //      hidden in the driver branch, and startTestRun itself refuses
+  //      non-admin/driver-link scopes.
+  r = await j('/');
+  assert.ok(r.body.includes('id="testRunBtn"') && r.body.includes('Test run — all 5 trucks'), 'Test run button on page');
+  assert.ok(r.body.includes('id="testStopBtn"') && r.body.includes('Stop test run'), 'Stop test run button on page');
+  assert.ok(r.body.includes('id="testWarning"') && r.body.includes('Start a new run (clears done roads)'), 'test warning references reset');
+  assert.ok(r.body.includes('class="hidden">▶ Test run'), 'Test run button starts hidden (admin unlock shows it)');
+  r = await j('/app.js');
+  assert.ok(r.body.includes("if (pinScope !== 'admin' || driverOnly) return;"), 'startTestRun refuses driver/non-admin');
+  assert.ok(r.body.includes("$('testRunBtn').classList.remove('hidden')"), 'admin branch shows Test run button');
+  assert.ok(r.body.includes("$('testRunBtn').classList.add('hidden')"), 'driver branch hides Test run button');
+  assert.ok(r.body.includes('buildTestPath') && r.body.includes('TEST_TICK_MS'), 'test path builder + throttled posting present');
+  console.log('ok: Test run UI admin-only — hidden by default, driver branch hides it, start guard present');
+
   server.close();
   console.log('\nALL TESTS PASSED');
 }

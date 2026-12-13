@@ -45,8 +45,10 @@
 //     on both vehicles' lists, completable by either (or anyone, per
 //     cross-vehicle help). One big map: north + south together.
 //
-// Access: every truck has a PIN, and the admin has a PIN. Positions and
-// completions are only accepted with the PIN for that truck. EVERYONE
+// Access: every truck has a PIN, and the admin has a PIN. Positions are
+// accepted with that truck's PIN or the admin PIN (admin Test run
+// simulation, 2026-12-13); completions with the road's truck PIN or the
+// admin PIN. EVERYONE
 // SEES EVERYONE (2026-12-13, per Grayson): any valid PIN — driver or
 // admin — sees all five vehicles' live pins, dotted trails, progress
 // and feed. What stays scoped is the driver's own road list/count and
@@ -320,10 +322,14 @@ function readBody(req) {
 }
 
 // POST /api/position — driver GPS. Body: {truck, pin, lat, lon, accuracy?, driverName?}
+// The truck's own PIN, or the admin PIN for any truck (the admin-view
+// Test run simulates all five trucks with the PIN Grayson already
+// entered, so truck PINs never have to be shared for a demo).
 function handlePosition(body) {
   const truck = Number(body.truck);
   if (!ALL_TRUCKS.includes(truck)) return { error: 'bad truck', code: 400 };
-  if (String(body.pin || '') !== String(PINS[truck])) return { error: 'wrong pin for this truck', code: 401 };
+  const pinOk = String(body.pin || '') === String(PINS[truck]) || String(body.pin || '') === String(ADMIN_PIN);
+  if (!pinOk) return { error: 'wrong pin for this truck', code: 401 };
   const lat = Number(body.lat), lon = Number(body.lon);
   if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
     return { error: 'bad lat/lon', code: 400 };

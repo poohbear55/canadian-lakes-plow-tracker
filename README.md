@@ -115,7 +115,15 @@ npm test                  # end-to-end tests (routes, PINs, end-to-end rule, SSE
 ```
 
 Then open `http://localhost:3000/?driver=1&truck=2`, enter PIN `2202`,
-tap **Start GPS tracking**. To watch a simulated drive without a truck:
+tap **Start GPS tracking**. To watch all five trucks simulated at once,
+open the admin view (`http://localhost:3000/`, admin PIN) and tap
+**▶ Test run — all 5 trucks** — each vehicle drives its own roads in
+order over about 4–5 minutes, pins, dotted trails and green progress
+live; **■ Stop test run** halts it. The test marks roads done like a
+real run, so afterwards press **Start a new run (clears done roads)**
+to clear it. The button is admin-only and never appears on driver
+links; it posts with the admin PIN already entered, so no truck PINs
+are needed for a demo. To watch one simulated drive without a truck:
 `node scripts/simulate.js http://localhost:3000 2 2202 "Valley Court"`
 — it drives Orange down Valley Court and back, 3 seconds a step, and
 the admin view (open `http://localhost:3000/`, PIN `9999`) should show

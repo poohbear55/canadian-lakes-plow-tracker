@@ -17,6 +17,9 @@
 // one big north+south map. Trucks: 1 Red, 2 Orange, 3 Backhoe,
 // 4 Road Grader (dark green), 5 North Truck (blue); the 5 shared
 // north roads (trucks:[4,5]) draw pink/magenta until done.
+// Admin-only Test run (2026-12-13): simulates all five trucks driving
+// their routes at once, posting positions with the admin PIN already
+// entered (server accepts it for any truck). Never on driver links.
 (function () {
   'use strict';
   const params = new URLSearchParams(location.search);
@@ -48,6 +51,9 @@
   let lastSent = 0;
   let lastPos = null;
   let followMe = false; // driver follow mode: map pans to keep the truck centred
+  let testTimer = null; // admin Test run interval, null when not running
+  let testPaths = null; // truck -> [[lat, lon], ...] simulated drive path
+  let testIndex = null; // truck -> next waypoint index to post
 
   const $ = (id) => document.getElementById(id);
   const fmtAgo = (iso) => {
@@ -346,12 +352,19 @@
   $('pinInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') unlock(); });
 
   function setupAfterUnlock() {
-    if (pinScope === 'admin') {
+    if (pinScope === 'admin' && !driverOnly) {
       $('adminNote').classList.remove('hidden');
       $('resetBtn').classList.remove('hidden');
+      $('testRunBtn').classList.remove('hidden');
+      $('testWarning').classList.remove('hidden');
       $('listTitle').textContent = 'All roads';
       map.fitBounds(WHOLE_SITE_BOUNDS); // admin: one big whole-site map
     } else {
+      // Driver links never get the Test run or reset controls.
+      $('testRunBtn').classList.add('hidden');
+      $('testStopBtn').classList.add('hidden');
+      $('testWarning').classList.add('hidden');
+      $('resetBtn').classList.add('hidden');
       $('driverNote').classList.remove('hidden');
       $('trackBtn').classList.remove('hidden');
       $('followBtn').classList.remove('hidden');
@@ -361,6 +374,7 @@
   }
   $('resetBtn').addEventListener('click', async () => {
     if (!confirm('Start a new run? This clears all done roads and starts fresh.')) return;
+    stopTestRun(''); // a running test would just re-mark roads after the reset
     const r = await fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) });
     if (!r.ok) alert('Reset failed — admin PIN required.');
   });
@@ -413,6 +427,103 @@
     $('stopBtn').classList.add('hidden');
     $('trackBtn').classList.remove('hidden');
     $('gpsStatus').textContent = 'Tracking stopped.';
+  });
+
+  // ---------- admin Test run: all five trucks at once ----------
+  // Each truck drives its own roads in listed order along the real road
+  // geometry. Waypoints are resampled every <=90 m along each polyline
+  // (both ends always included), so the server's both-ends + >=80%
+  // coverage rule completes roads naturally, green section by section.
+  // One post per truck every 500 ms: the longest route (Red, ~545
+  // waypoints) takes about 4.5 minutes; shorter routes finish sooner.
+  // Positions post with the admin PIN already entered — truck PINs are
+  // never needed for a demo. Shared roads are driven by both north
+  // vehicles, exactly like the real thing.
+  const TEST_STEP_METERS = 90;
+  const TEST_TICK_MS = 500;
+  function distMetersClient(a, b) {
+    const latM = 111132;
+    const lonM = 111320 * Math.cos((a[0] * Math.PI) / 180);
+    return Math.hypot((b[1] - a[1]) * lonM, (b[0] - a[0]) * latM);
+  }
+  function resampleLine(line) {
+    if (!line || !line.length) return [];
+    if (line.length === 1) return [line[0]];
+    const cum = [0];
+    for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + distMetersClient(line[i - 1], line[i]));
+    const total = cum[cum.length - 1];
+    if (total === 0) return [line[0]];
+    const steps = Math.max(1, Math.ceil(total / TEST_STEP_METERS));
+    const pts = [];
+    let seg = 1;
+    for (let s = 0; s <= steps; s++) {
+      const d = (total * s) / steps;
+      while (seg < cum.length - 1 && cum[seg] < d) seg++;
+      const segLen = cum[seg] - cum[seg - 1];
+      const t = segLen > 0 ? (d - cum[seg - 1]) / segLen : 0;
+      pts.push([
+        line[seg - 1][0] + (line[seg][0] - line[seg - 1][0]) * t,
+        line[seg - 1][1] + (line[seg][1] - line[seg - 1][1]) * t,
+      ]);
+    }
+    pts[0] = line[0];
+    pts[pts.length - 1] = line[line.length - 1];
+    return pts;
+  }
+  function buildTestPath(truck) {
+    const path = [];
+    const roads = roadsForTruck(truck).slice().sort((a, b) => orderFor(a, truck) - orderFor(b, truck));
+    for (const road of roads) {
+      for (const line of road.lines || []) {
+        for (const p of resampleLine(line)) path.push(p);
+      }
+    }
+    return path;
+  }
+  function testTick() {
+    let active = 0;
+    let posted = 0;
+    let total = 0;
+    for (const t of ALL_TRUCKS) {
+      const path = testPaths[t];
+      total += path.length;
+      posted += Math.min(testIndex[t], path.length);
+      if (testIndex[t] >= path.length) continue;
+      active++;
+      const p = path[testIndex[t]++];
+      fetch('/api/position', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ truck: t, pin, lat: p[0], lon: p[1], accuracy: 5, driverName: 'Test run', clientTs: Date.now() }) })
+        .catch(() => {});
+    }
+    if (!active) {
+      stopTestRun('Test run finished — all five trucks drove their routes. Press "Start a new run (clears done roads)" to clear it.');
+      return;
+    }
+    $('testStatus').textContent = 'Test run going… ' + Math.round((posted / total) * 100) + '% of the drive posted.';
+  }
+  function startTestRun() {
+    if (pinScope !== 'admin' || driverOnly) return; // admin view only, never a driver link
+    if (testTimer) return;
+    if (!confirm('Start the test run? All five trucks will simulate driving their routes (about 4–5 minutes) and roads will mark done like a real run. Afterwards press "Start a new run (clears done roads)" to clear it.')) return;
+    testPaths = {};
+    testIndex = {};
+    for (const t of ALL_TRUCKS) { testPaths[t] = buildTestPath(t); testIndex[t] = 0; }
+    $('testRunBtn').classList.add('hidden');
+    $('testStopBtn').classList.remove('hidden');
+    testTick();
+    testTimer = setInterval(testTick, TEST_TICK_MS);
+  }
+  function stopTestRun(message) {
+    if (testTimer) { clearInterval(testTimer); testTimer = null; }
+    testPaths = null;
+    testIndex = null;
+    if (pinScope === 'admin' && !driverOnly) $('testRunBtn').classList.remove('hidden');
+    $('testStopBtn').classList.add('hidden');
+    if (message !== undefined) $('testStatus').textContent = message;
+  }
+  $('testRunBtn').addEventListener('click', startTestRun);
+  $('testStopBtn').addEventListener('click', () => {
+    stopTestRun('Test run stopped. Press "Start a new run (clears done roads)" to clear what it marked.');
   });
 
   // ---------- SSE live feed (no reload, reconnects on drop) ----------
