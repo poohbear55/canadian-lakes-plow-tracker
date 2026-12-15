@@ -490,6 +490,43 @@ assert.ok(r.body.includes('driver') && r.body.includes('app.js'), 'index serves 
     assert.equal(otherTabHref('salt', true, t), '/?driver=1&truck=' + t, 'salt driver ' + t + ' -> plow driver ' + t);
   console.log('ok: Plow|Salt tabs — both pages, active state, driver/admin link mapping');
 
+  // 13. Start/Stop + Follow for EVERY truck (2026-12-15): sticky track
+  //     bar under the tabs on both pages (not buried in the side
+  //     panel), admin "Track as" selector covering every truck in the
+  //     system (plow 1-5 incl. grader/backhoe/North Truck, salt 1-3),
+  //     controls unhidden in every unlocked view, and the admin PIN
+  //     accepted for a position post as any plow truck (salt already
+  //     covered in 11b).
+  for (const page of ['/', '/salt.html']) {
+    r = await j(page);
+    for (const id of ['trackBar', 'trackAsWrap', 'trackAsSelect', 'trackBtn', 'stopBtn', 'followBtn', 'gpsStatus'])
+      assert.ok(r.body.includes('id="' + id + '"'), page + ' has #' + id);
+    assert.ok(r.body.includes('Start tracking') && r.body.includes('Stop tracking') && r.body.includes('Follow my truck'), page + ' start/stop/follow labels');
+    assert.ok(r.body.indexOf('id="trackBar"') < r.body.indexOf('<main>'), page + ' track bar above map/side panel');
+    assert.ok(r.body.indexOf('id="trackBar"') > r.body.indexOf('id="trackerTabs"'), page + ' track bar under tabs');
+  }
+  r = await j('/style.css');
+  assert.ok(r.body.includes('#trackBar') && r.body.includes('position: sticky'), 'track bar is sticky');
+  r = await j('/app.js');
+  assert.ok(r.body.includes("$('trackBar').classList.remove('hidden')"), 'track bar shown on unlock (every view)');
+  assert.ok(r.body.includes("$('trackAsWrap').classList.remove('hidden')"), 'admin sees Track as selector');
+  assert.ok(r.body.includes("$('trackAsWrap').classList.add('hidden')"), 'driver/truck-PIN view hides selector (locked truck)');
+  assert.ok(r.body.includes('for (const t of ALL_TRUCKS)') && r.body.includes('sel.appendChild(opt)'), 'selector populated with every truck in system');
+  assert.ok(r.body.includes('myTruck = adminTrackTruck()'), 'admin tracks as selected truck, not null');
+  assert.ok(r.body.includes('__trackerControls'), 'tracker controls exposed for tests');
+  // Admin PIN position posts accepted for every plow truck 1-5.
+  r = await post('/api/reset', { pin: '9999' }); assert.equal(r.status, 200);
+  for (const t of [1, 2, 3, 4, 5]) {
+    r = await post('/api/position', { truck: t, pin: '9999', lat: 43.59, lon: -85.31, driverName: 'Admin track-as test' });
+    assert.equal(r.status, 200, 'admin PIN accepted for plow truck ' + t);
+  }
+  st = await j('/api/state?pin=9999');
+  assert.equal(st.json.positions.length, 5, 'all 5 plow trucks positioned via admin PIN');
+  assert.equal(st.json.totalRoads, 249, 'plow still 249');
+  r = await post('/api/reset', { pin: '9999' }); assert.equal(r.status, 200);
+  console.log('ok: start/stop/follow every truck — sticky bar both pages, admin Track as selector, admin PIN positions plow 1-5 + salt 1-3');
+
+
   server.close();
   console.log('\nALL TESTS PASSED');
 }

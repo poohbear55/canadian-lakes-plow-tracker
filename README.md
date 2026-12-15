@@ -42,10 +42,17 @@ no public link. This app has its own small server, so it can do both.
   truck's route and actually drives that road — both ends and at least
   80% of it — it turns green for everyone (admin, the road's own truck,
   and the helper). Just passing its ends does not count it done.
-- **Follow mode:** on a driver link, tapping Start GPS tracking also
-  turns on follow — the map pans to keep the truck centred, so no
-  manual zooming/panning while driving. Dragging the map pauses
-  follow; the "Follow my truck" button turns it back on.
+- **Start/Stop + Follow, every truck (2026-12-15):** a sticky bar
+  under the Plow | Salt tabs always shows **Start tracking** /
+  **Stop tracking** and **Follow my truck** after unlock — driver
+  links (locked to their truck), plain page + truck PIN (that truck),
+  and admin. Admin also gets a **Track as** selector to start/follow
+  any truck (plow 1–5 incl. Backhoe, Road Grader and North Truck;
+  salt 1–3 — grader/backhoe don't salt) without a driver link.
+  Tapping Start tracking turns on follow — the map pans to keep the
+  truck centred, so no manual zooming/panning while driving.
+  Dragging the map pauses follow; the "Follow my truck" button turns
+  it back on.
 - **Breadcrumb trail:** every GPS fix also leaves a black dotted trail,
   on a route road or not — so if a driver takes an extra
   road that isn't on the map, the trail still shows exactly where they

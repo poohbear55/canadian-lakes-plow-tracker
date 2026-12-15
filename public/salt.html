@@ -20,6 +20,16 @@
   <a id="tabSalt" class="trackerTab active" href="/salt.html" aria-current="page">Salt</a>
 </nav>
 
+<div id="trackBar" class="hidden" aria-label="Tracking controls">
+  <label id="trackAsWrap" class="hidden">Track as:
+    <select id="trackAsSelect" aria-label="Truck to track as"></select>
+  </label>
+  <button id="trackBtn">▶ Start tracking</button>
+  <button id="stopBtn" class="hidden">■ Stop tracking</button>
+  <button id="followBtn">◎ Follow my truck</button>
+  <span id="gpsStatus"></span>
+</div>
+
 <div id="pinGate" class="overlay hidden">
   <div class="card">
     <h2 id="pinTitle">Enter PIN</h2>
@@ -52,10 +62,6 @@
     <div id="truckCards"></div>
 
     <div id="controls">
-      <button id="trackBtn" class="hidden">▶ Start GPS tracking</button>
-      <button id="stopBtn" class="hidden">■ Stop tracking</button>
-      <button id="followBtn" class="hidden">◎ Follow my truck</button>
-      <span id="gpsStatus"></span>
       <button id="testRunBtn" class="hidden">▶ Test run — all 3 salt trucks</button>
       <button id="testStopBtn" class="hidden danger">■ Stop test run</button>
       <span id="testStatus"></span>

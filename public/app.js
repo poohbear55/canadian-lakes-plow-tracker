@@ -17,6 +17,13 @@
 // one big north+south map. Trucks: 1 Red, 2 Orange, 3 Backhoe,
 // 4 Road Grader (dark green), 5 North Truck (blue); the 5 shared
 // north roads (trucks:[4,5]) draw pink/magenta until done.
+// Start/Stop tracking + Follow my truck (fixed 2026-12-15): the sticky
+// track bar under the Plow|Salt tabs shows in EVERY unlocked view —
+// driver links (locked to their truck), plain page + truck PIN (that
+// truck), and admin (with a "Track as" selector for any truck: plow
+// 1-5 incl. North Truck/grader/backhoe, salt 1-3). Admin PIN posts
+// positions for the selected truck; server accepts it for any truck
+// in both systems. Reset/Test run stay admin-only, never driver links.
 // Admin-only Test run (2026-12-13): simulates all five trucks driving
 // their routes at once, posting positions with the admin PIN already
 // entered (server accepts it for any truck). Never on driver links.
@@ -387,7 +394,7 @@
       $('pinError').textContent = 'This driver link needs ' + ALL_TRUCKS.map((t) => '&truck=' + t + ' (' + TRUCKS[t].name + ')').join(', ') + '.';
       return;
     }
-    if (pinScope === 'admin') myTruck = null;
+    if (pinScope === 'admin') myTruck = adminTrackTruck(); // admin tracks as the selected truck
     else myTruck = pinScope;
     $('pinGate').classList.add('hidden');
     state = data;
@@ -398,27 +405,72 @@
   $('pinSubmit').addEventListener('click', unlock);
   $('pinInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') unlock(); });
 
+  // Which truck the admin view tracks as: the "Track as" selector,
+  // remembered per system for the session, defaulting to Truck 1.
+  function adminTrackTruck() {
+    const saved = Number(sessionStorage.getItem(STORE + '.trackAs'));
+    return ALL_TRUCKS.includes(saved) ? saved : ALL_TRUCKS[0];
+  }
+  function isAdminView() { return pinScope === 'admin' && !driverOnly; }
+  function refreshTrackControls() {
+    const name = myTruck && TRUCKS[myTruck] ? TRUCKS[myTruck].name : '';
+    $('trackBtn').textContent = '▶ Start tracking' + (name ? ' — ' + name : '');
+    $('stopBtn').textContent = '■ Stop tracking' + (name ? ' — ' + name : '');
+    const sel = $('trackAsSelect');
+    if (sel && myTruck) sel.value = String(myTruck);
+  }
+  // Populate the admin selector with every truck in this system
+  // (plow 1-5, salt 1-3) and wire switching. Switching while tracking
+  // retargets the GPS posts to the newly selected truck.
+  (function setupTrackAs() {
+    const sel = $('trackAsSelect');
+    if (!sel) return;
+    for (const t of ALL_TRUCKS) {
+      const opt = document.createElement('option');
+      opt.value = String(t);
+      opt.textContent = TRUCKS[t].name;
+      sel.appendChild(opt);
+    }
+    sel.addEventListener('change', () => {
+      const t = Number(sel.value);
+      if (!ALL_TRUCKS.includes(t)) return;
+      myTruck = t;
+      sessionStorage.setItem(STORE + '.trackAs', String(t));
+      refreshTrackControls();
+      if (followMe) setFollow(true); // re-centre on the newly selected truck
+    });
+  })();
+  window.__trackerControls = { trucks: ALL_TRUCKS.slice(), adminTrackTruck }; // exposed for tests
+
   function setupAfterUnlock() {
-    if (pinScope === 'admin' && !driverOnly) {
+    // Start/Stop + Follow show in every unlocked view, in the sticky
+    // bar under the tabs — never buried in the side panel.
+    $('trackBar').classList.remove('hidden');
+    if (!tracking) $('trackBtn').classList.remove('hidden');
+    $('followBtn').classList.remove('hidden');
+    if (isAdminView()) {
       $('adminNote').classList.remove('hidden');
       $('resetBtn').classList.remove('hidden');
       $('testRunBtn').classList.remove('hidden');
       $('testWarning').classList.remove('hidden');
+      $('trackAsWrap').classList.remove('hidden'); // pick any truck to track as
+      if (!ALL_TRUCKS.includes(myTruck)) myTruck = adminTrackTruck();
       $('listTitle').textContent = 'All roads';
       map.fitBounds(WHOLE_SITE_BOUNDS); // admin: one big whole-site map
     } else {
-      // Driver links never get the Test run or reset controls.
+      // Driver links / truck PIN: locked to that truck, no selector,
+      // never the Test run or reset controls.
       $('testRunBtn').classList.add('hidden');
       $('testStopBtn').classList.add('hidden');
       $('testWarning').classList.add('hidden');
       $('resetBtn').classList.add('hidden');
+      $('trackAsWrap').classList.add('hidden');
       $('driverNote').classList.remove('hidden');
-      $('trackBtn').classList.remove('hidden');
-      $('followBtn').classList.remove('hidden');
       $('listTitle').textContent = TRUCKS[myTruck].name + ' — roads';
       if (STARTS[myTruck]) map.setView([STARTS[myTruck].lat, STARTS[myTruck].lon], 14);
       else map.fitBounds(WHOLE_SITE_BOUNDS);
     }
+    refreshTrackControls();
   }
   $('resetBtn').addEventListener('click', async () => {
     if (!confirm('Start a new run? This clears all done roads and starts fresh.')) return;
@@ -435,9 +487,15 @@
     followMe = on;
     const btn = $('followBtn');
     if (btn) btn.textContent = on ? '◉ Following — tap to pause' : '◎ Follow my truck';
-    if (on && lastPos) {
-      if (map.getZoom() < 16) map.setZoom(16);
-      map.panTo([lastPos.coords.latitude, lastPos.coords.longitude], { animate: true });
+    if (on) {
+      const known = state && (state.positions || []).find((p) => p.truck === myTruck);
+      const target = lastPos
+        ? [lastPos.coords.latitude, lastPos.coords.longitude]
+        : known ? [known.lat, known.lon] : null;
+      if (target) {
+        if (map.getZoom() < 16) map.setZoom(16);
+        map.panTo(target, { animate: true });
+      }
     }
   }
   $('followBtn').addEventListener('click', () => setFollow(!followMe));
@@ -451,9 +509,10 @@
     fetch(API + '/position', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ truck: myTruck, pin, lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy || null, driverName: driverName(), clientTs: now }) })
       .catch(() => {});
-    $('gpsStatus').textContent = 'Sending position… ' + new Date().toLocaleTimeString();
+    $('gpsStatus').textContent = 'Tracking ' + TRUCKS[myTruck].name + ' — sending position… ' + new Date().toLocaleTimeString();
   }
   $('trackBtn').addEventListener('click', () => {
+    if (!ALL_TRUCKS.includes(myTruck)) { alert('Pick a truck to track as first.'); return; }
     if (!navigator.geolocation) { alert('This browser cannot share location.'); return; }
     let name = driverName();
     if (!name) {
