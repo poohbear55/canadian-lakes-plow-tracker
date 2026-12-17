@@ -64,6 +64,9 @@
   let watchId = null;
   let lastSent = 0;
   let lastPos = null;
+  let wakeLock = null;
+  let heartbeatId = null;
+  const posQueue = [];
   let followMe = false; // driver follow mode: map pans to keep the truck centred
   let testTimer = null; // admin Test run interval, null when not running
   let testPaths = null; // truck -> [[lat, lon], ...] simulated drive path
@@ -500,16 +503,47 @@
   }
   $('followBtn').addEventListener('click', () => setFollow(!followMe));
   map.on('dragstart', () => { if (followMe) setFollow(false); });
-  function sendPosition(pos) {
+  async function requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator && tracking && document.visibilityState === 'visible') {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      }
+    } catch (e) { /* older browser: screen may sleep */ }
+  }
+  function startWatch() {
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    watchId = navigator.geolocation.watchPosition(sendPosition, (err) => { $('gpsStatus').textContent = 'GPS error: ' + err.message; }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 });
+  }
+  function flushQueue() {
+    if (!posQueue.length || !navigator.onLine) return;
+    const batch = posQueue.splice(0, posQueue.length);
+    batch.forEach((body) => {
+      fetch(API + '/position', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true })
+        .catch(() => posQueue.push(body));
+    });
+  }
+  // iOS/Android suspend web pages in the background: GPS pauses while
+  // another app is front or the screen is locked. Wake Lock keeps the
+  // screen on while tracking; the moment the page is visible again we
+  // restart the watch and flush anything queued, no tap needed.
+  document.addEventListener('visibilitychange', () => {
+    if (!tracking) return;
+    if (document.visibilityState === 'visible') { requestWakeLock(); startWatch(); flushQueue(); }
+  });
+  window.addEventListener('pageshow', () => { if (tracking) { requestWakeLock(); startWatch(); flushQueue(); } });
+  window.addEventListener('online', flushQueue);
+  function sendPosition(pos, force) {
     const now = Date.now();
-    if (now - lastSent < 3000) return;
+    if (!force && now - lastSent < 3000) return;
     lastSent = now;
     lastPos = pos;
-    if (followMe) map.panTo([pos.coords.latitude, pos.coords.longitude], { animate: true });
-    fetch(API + '/position', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ truck: myTruck, pin, lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy || null, driverName: driverName(), clientTs: now }) })
-      .catch(() => {});
-    $('gpsStatus').textContent = 'Tracking ' + TRUCKS[myTruck].name + ' — sending position… ' + new Date().toLocaleTimeString();
+    if (followMe && document.visibilityState === 'visible') map.panTo([pos.coords.latitude, pos.coords.longitude], { animate: true });
+    const body = { truck: myTruck, pin, lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy || null, driverName: driverName(), clientTs: now };
+    fetch(API + '/position', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true })
+      .then((r) => { if (!r.ok) throw new Error('post failed'); })
+      .catch(() => { posQueue.push(body); if (posQueue.length > 500) posQueue.shift(); });
+    $('gpsStatus').textContent = 'Tracking ' + TRUCKS[myTruck].name + ' — screen stays on, keep this page open. ' + new Date().toLocaleTimeString();
   }
   $('trackBtn').addEventListener('click', () => {
     if (!ALL_TRUCKS.includes(myTruck)) { alert('Pick a truck to track as first.'); return; }
@@ -520,17 +554,23 @@
       sessionStorage.setItem(STORE + '.name', name);
     }
     tracking = true;
+    localStorage.setItem(STORE + '.tracking', JSON.stringify({ truck: myTruck, name: driverName() }));
     $('trackBtn').classList.add('hidden');
     $('stopBtn').classList.remove('hidden');
-    setFollow(true); // follow on by default when tracking starts; drag the map to pause it
-    watchId = navigator.geolocation.watchPosition(sendPosition, (err) => { $('gpsStatus').textContent = 'GPS error: ' + err.message; }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 });
-    // Also send a heartbeat even if the position hasn't moved, so the pin stays live.
-    setInterval(() => { if (tracking && lastPos) sendPosition(lastPos); }, 5000);
+    setFollow(true);
+    startWatch();
+    requestWakeLock();
+    if (heartbeatId) clearInterval(heartbeatId);
+    heartbeatId = setInterval(() => { if (tracking && lastPos) sendPosition(lastPos, true); flushQueue(); }, 5000);
   });
   $('stopBtn').addEventListener('click', () => {
     tracking = false;
+    localStorage.removeItem(STORE + '.tracking');
     setFollow(false);
     if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    if (heartbeatId) { clearInterval(heartbeatId); heartbeatId = null; }
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
     $('stopBtn').classList.add('hidden');
     $('trackBtn').classList.remove('hidden');
     $('gpsStatus').textContent = 'Tracking stopped.';
